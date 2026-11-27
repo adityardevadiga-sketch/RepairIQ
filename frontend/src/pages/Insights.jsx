@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { api } from '../api'
+import { Field, FaultOptions, Loading, ModelOptions, Msg, inr, pct, useCatalog, useLoad } from '../ui'
+
+export default function Insights({ role }) {
+  const { data: cat, error } = useCatalog()
+  if (error) return <Msg error={error} />
+  if (!cat) return <Loading />
+  return (
+    <div>
+      <Estimator cat={cat} />
+      <Ranking />
+      <Failures cat={cat} />
+      <CostByFault />
+      {role === 'repairer' && <SpareParts />}
+    </div>
+  )
+}
+
+function Estimator({ cat }) {
+  const [m, setM] = useState(String(cat.models[0].device_model_id))
+  const [f, setF] = useState(String(cat.faults[0].fault_id))
+  const { data, error } = useLoad(() => api('/analytics/estimate', { params: { device_model_id: m, fault_id: f } }), [m, f])
+  return (
+    <div className="card">
+      <h3>Cost estimator</h3>
+      <div className="grid">
+        <Field label="Device model"><select value={m} onChange={e => setM(e.target.value)}><ModelOptions models={cat.models} /></select></Field>
+        <Field label="Fault"><select value={f} onChange={e => setF(e.target.value)}><FaultOptions faults={cat.faults} /></select></Field>
+      </div>
+      <Msg error={error} />
+      {data && (data.repairs === 0
+        ? <p className="mu">No repairs recorded for this device and fault yet.</p>
+        : <p>Based on <b>{data.repairs}</b> repairs by {data.repairers} shops: typically <b>{inr(data.typical_low)} to {inr(data.typical_high)}</b> (range {inr(data.min_cost)} to {inr(data.max_cost)}), about {data.avg_days} days, {pct(data.success_rate_pct)} successful.</p>)}
+    </div>
+  )
+}
+
+function Ranking() {
+  const [sort, setSort] = useState('repairs_completed')
+  const { data, error } = useLoad(() => api('/analytics/repairers', { params: { sort, order: sort === 'avg_total_cost' || sort === 'avg_days' ? 'asc' : 'desc' } }), [sort])
+  return (
+    <div className="card scroll">
+      <div className="row"><h3>Repairers</h3>
+        <label className="inline">Sort by
+          <select value={sort} onChange={e => setSort(e.target.value)}>
+            <option value="repairs_completed">Most repairs</option><option value="success_rate_pct">Success rate</option>
+            <option value="avg_rating">Rating</option><option value="avg_total_cost">Lowest cost</option><option value="avg_days">Fastest</option>
+          </select>
+        </label>
+      </div>
+      <Msg error={error} />
+      {!data ? <Loading /> : (
+        <table>
+          <thead><tr><th>Shop</th><th>Area</th><th>Repairs</th><th>Success</th><th>Avg cost</th><th>Avg days</th><th>Rating</th></tr></thead>
+          <tbody>{data.map(r => (
+            <tr key={r.repairer_id}><td>{r.shop_name}<div className="mu">{r.technician_name}</div></td><td>{r.area}</td><td>{r.repairs_completed}</td>
+              <td>{pct(r.success_rate_pct)}</td><td>{inr(r.avg_total_cost)}</td><td>{r.avg_days ?? '–'}</td><td>{r.avg_rating ?? '–'}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+function Failures({ cat }) {
+  const [m, setM] = useState(String(cat.models[0].device_model_id))
+  const { data, error } = useLoad(() => api('/analytics/common-failures', { params: { device_model_id: m, top: 5 } }), [m])
+  const max = Math.max(1, ...(data || []).map(r => r.repairs))
+  return (
+    <div className="card">
+      <h3>Most common failures</h3>
+      <Field label="Device model"><select value={m} onChange={e => setM(e.target.value)}><ModelOptions models={cat.models} /></select></Field>
+      <Msg error={error} />
+      {data && data.map(r => (
+        <div className="hbar" key={r.fault_name}>
+          <span>{r.fault_name}</span>
+          <div className="track"><div className="fill" style={{ width: `${(r.repairs / max) * 100}%` }} /></div>
+          <b>{r.repairs}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function CostByFault() {
+  const { data, error } = useLoad(() => api('/analytics/average-cost'), [])
+  return (
+    <div className="card scroll">
+      <h3>Average repair cost by fault type</h3>
+      <Msg error={error} />
+      {!data ? <Loading /> : (
+        <table>
+          <thead><tr><th>Device</th><th>Fault type</th><th>Repairs</th><th>Avg labour</th><th>Avg total</th><th>Range</th></tr></thead>
+          <tbody>{data.map(r => (
+            <tr key={r.device_category + r.fault_category}><td>{r.device_category}</td><td>{r.fault_category}</td><td>{r.repairs}</td>
+              <td>{inr(r.avg_labour)}</td><td>{inr(r.avg_total)}</td><td>{inr(r.min_total)} – {inr(r.max_total)}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+function SpareParts() {
+  const { data, error } = useLoad(() => api('/analytics/spare-parts', { params: { limit: 10 } }), [])
+  return (
+    <div className="card scroll">
+      <h3>Spare part usage (all shops)</h3>
+      <Msg error={error} />
+      {!data ? <Loading /> : (
+        <table>
+          <thead><tr><th>Part</th><th>Units used</th><th>Repairs</th><th>Parts revenue</th><th>Units in stock</th></tr></thead>
+          <tbody>{data.map(p => <tr key={p.part_id}><td>{p.part_name}</td><td>{p.units_used}</td><td>{p.repairs_using}</td><td>{inr(p.parts_revenue)}</td><td>{p.units_in_stock}</td></tr>)}</tbody>
+        </table>
+      )}
+    </div>
+  )
+}
