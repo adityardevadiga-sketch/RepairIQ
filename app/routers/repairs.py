@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from ..auth import require
 from ..db import get_db, q
+from .. import mongo
 from ..schemas import (CompleteRepair, Decision, DiagnosisCreate, FeedbackCreate, PartUse, StartRepair)
 from .requests import _load, full
 
@@ -44,6 +45,8 @@ def create_diagnosis(request_id: int, body: DiagnosisCreate, user=Depends(requir
         raise HTTPException(409, f"A new diagnosis cannot be added while the request is '{req['status']}'")
     q(db, """INSERT INTO diagnoses (request_id, diagnosed_fault_id, estimated_cost, findings)
              VALUES (%s, %s, %s, %s)""", (request_id, body.diagnosed_fault_id, body.estimated_cost, body.findings.strip()))
+    db.commit()
+    mongo.log_event(request_id, "Diagnosed", f"repairer:{user['id']}", meta={"estimated_cost": body.estimated_cost})
     return full(db, request_id, user)
 
 
@@ -56,6 +59,8 @@ def decide(diagnosis_id: int, body: Decision, user=Depends(require("customer")),
     if dg["customer_decision"] != "Pending":
         raise HTTPException(409, f"You already {dg['customer_decision'].lower()} this estimate")
     q(db, "UPDATE diagnoses SET customer_decision = %s WHERE diagnosis_id = %s", (body.decision, diagnosis_id))
+    db.commit()
+    mongo.log_event(dg["request_id"], body.decision, f"customer:{user['id']}", meta={"diagnosis_id": diagnosis_id})
     return full(db, dg["request_id"], user)
 
 
@@ -65,8 +70,11 @@ def start_repair(diagnosis_id: int, body: StartRepair, user=Depends(require("rep
     dg = _diagnosis(db, diagnosis_id)
     if dg["selected_repairer_id"] != user["id"]:
         raise HTTPException(404, "Diagnosis not found")
-    q(db, "INSERT INTO repairs (diagnosis_id, start_date, labour_cost) VALUES (%s, CURRENT_DATE, %s)",
-      (diagnosis_id, body.labour_cost))             # the trigger rejects diagnoses the customer has not approved
+    row = q(db, "INSERT INTO repairs (diagnosis_id, start_date, labour_cost) VALUES (%s, CURRENT_DATE, %s) RETURNING repair_id",
+            (diagnosis_id, body.labour_cost), one=True)             # the trigger rejects diagnoses the customer has not approved
+    db.commit()
+    mongo.log_event(dg["request_id"], "Repair Started", f"repairer:{user['id']}",
+                    repair_id=row["repair_id"], meta={"labour_cost": body.labour_cost})
     return full(db, dg["request_id"], user)
 
 
@@ -111,6 +119,9 @@ def complete_repair(repair_id: int, body: CompleteRepair, user=Depends(require("
         q(db, """INSERT INTO warranties (repair_id, warranty_period_days, start_date, terms)
                  VALUES (%s, %s, (SELECT completion_date FROM repairs WHERE repair_id = %s), %s)""",
           (repair_id, body.warranty_days, repair_id, (body.warranty_terms or "").strip() or None))
+    db.commit()
+    mongo.log_event(rp["request_id"], "Completed", f"repairer:{user['id']}", repair_id=repair_id,
+                    meta={"repair_result": body.repair_result, "payment_status": body.payment_status})
     return full(db, rp["request_id"], user)
 
 
@@ -122,4 +133,7 @@ def give_feedback(repair_id: int, body: FeedbackCreate, user=Depends(require("cu
         raise HTTPException(409, "Feedback can be given once the repair is completed")
     q(db, "INSERT INTO feedback (repair_id, rating, comments) VALUES (%s, %s, %s)",
       (repair_id, body.rating, (body.comments or "").strip() or None))
+    db.commit()
+    mongo.log_event(rp["request_id"], "Feedback Given", f"customer:{user['id']}", repair_id=repair_id,
+                    meta={"rating": body.rating})
     return full(db, rp["request_id"], user)

@@ -57,6 +57,51 @@ function Summary({ req, role }) {
           {r.feedback_rating && <p>Customer feedback: <Stars n={r.feedback_rating} />{r.feedback_comments ? ` · ${r.feedback_comments}` : ''}</p>}
         </>
       )}
+
+      {req.device_specs?.specs && Object.keys(req.device_specs.specs).length > 0 && (
+        <>
+          <h3>Device specifications</h3>
+          <p className="mu">
+            {Object.entries(req.device_specs.specs)
+              .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`)
+              .join(' · ')}
+          </p>
+          {req.device_specs.repairability_notes && <p className="mu">Repairability: {req.device_specs.repairability_notes}</p>}
+        </>
+      )}
+
+      {req.repair_note && (
+        <>
+          <h3>Technician repair notes</h3>
+          {req.repair_note.symptoms?.length > 0 && <p><b>Symptoms:</b> {req.repair_note.symptoms.join('; ')}</p>}
+          {req.repair_note.diagnostic_steps?.length > 0 && (
+            <div>
+              <b>Diagnostic steps:</b>
+              <ol style={{ margin: '4px 0 8px 18px' }}>
+                {req.repair_note.diagnostic_steps.map((s, i) => <li key={i}>{s}</li>)}
+              </ol>
+            </div>
+          )}
+          {req.repair_note.technician_tips && <p><b>Tips:</b> {req.repair_note.technician_tips}</p>}
+          {req.repair_note.tags?.length > 0 && (
+            <p style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {req.repair_note.tags.map(t => <span className="chip" key={t}>#{t}</span>)}
+            </p>
+          )}
+        </>
+      )}
+
+      {req.event_log?.length > 0 && (
+        <>
+          <h3>Activity timeline</h3>
+          <div className="scroll"><table>
+            <thead><tr><th>Stage</th><th>Actor</th><th>Timestamp</th></tr></thead>
+            <tbody>{req.event_log.map((ev, i) => (
+              <tr key={i}><td>{ev.stage}</td><td>{ev.actor}</td><td>{(ev.at || '').replace('T', ' ').slice(0, 19)}</td></tr>
+            ))}</tbody>
+          </table></div>
+        </>
+      )}
     </div>
   )
 }
@@ -109,6 +154,12 @@ function Compare({ req, reload }) {
       {est.repairs > 0
         ? <p className="mu">Across {est.repairs} past repairs of this device and fault, the typical cost is {inr(est.typical_low)} to {inr(est.typical_high)}, it takes about {est.avg_days} days, and {pct(est.success_rate_pct)} succeed.</p>
         : <p className="mu">There is no repair history for this device and fault yet.</p>}
+      {ranked[0]?.common_tags?.length > 0 && (
+        <p className="mu" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+          <span>Common diagnostic tags:</span>
+          {ranked[0].common_tags.map(t => <span className="chip" key={t}>#{t}</span>)}
+        </p>
+      )}
       <Msg error={act.error} />
       {ranked.length > 0 ? (
         <div className="scroll"><table>
@@ -167,8 +218,48 @@ function RepairerActions({ req, reload }) {
   if (['Repairer Selected', 'Rejected'].includes(req.status)) return <DiagnosisForm req={req} reload={reload} />
   if (req.status === 'Diagnosed') return <p className="card mu">Waiting for the customer to approve or reject the estimate.</p>
   if (req.status === 'Approved' && !req.repair) return <StartRepair diagnosisId={approved.diagnosis_id} reload={reload} />
-  if (req.repair?.status === 'In Progress') return <><Parts req={req} reload={reload} /><CompleteForm req={req} reload={reload} /></>
+  if (req.repair?.status === 'In Progress') return <><Parts req={req} reload={reload} /><RepairNoteForm req={req} reload={reload} /><CompleteForm req={req} reload={reload} /></>
+  if (req.repair?.status === 'Completed') return <RepairNoteForm req={req} reload={reload} />
   return null
+}
+
+function RepairNoteForm({ req, reload }) {
+  const r = req.repair
+  const existing = req.repair_note
+  const act = useAction()
+  const [symptoms, setSymptoms] = useState((existing?.symptoms || []).join(', '))
+  const [steps, setSteps] = useState((existing?.diagnostic_steps || []).join('\n'))
+  const [tips, setTips] = useState(existing?.technician_tips || '')
+  const [tags, setTags] = useState((existing?.tags || []).join(', '))
+
+  const save = e => {
+    e.preventDefault()
+    act.run(async () => {
+      await api(`/repairs/${r.repair_id}/notes`, {
+        method: 'POST',
+        body: {
+          symptoms: symptoms.split(',').map(s => s.trim()).filter(Boolean),
+          diagnostic_steps: steps.split('\n').map(s => s.trim()).filter(Boolean),
+          technician_tips: tips,
+          tags: tags.split(',').map(s => s.trim()).filter(Boolean),
+        },
+      })
+      await reload()
+    })
+  }
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>{existing ? 'Update technician notes (MongoDB)' : 'Add technician notes (MongoDB)'}</h3>
+      <div className="grid">
+        <Field label="Symptoms (comma-separated)"><input value={symptoms} onChange={e => setSymptoms(e.target.value)} placeholder="e.g. cracked glass, touch dead" /></Field>
+        <Field label="Tags (comma-separated)"><input value={tags} onChange={e => setTags(e.target.value)} placeholder="e.g. display_replacement, frame_reseal" /></Field>
+      </div>
+      <Field label="Diagnostic steps (one per line)"><textarea value={steps} onChange={e => setSteps(e.target.value)} placeholder="Inspected flex cable&#10;Tested replacement panel" /></Field>
+      <Field label="Technician tips"><input value={tips} onChange={e => setTips(e.target.value)} maxLength={1000} placeholder="e.g. Reapply waterproof adhesive cleanly" /></Field>
+      <Msg error={act.error} />
+      <button className="btn small" disabled={act.busy}>Save technician notes</button>
+    </form>
+  )
 }
 
 function DiagnosisForm({ req, reload }) {

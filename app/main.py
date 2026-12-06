@@ -3,10 +3,11 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from .db import get_db, q
-from .routers import analytics, auth, catalog, inventory, repairs, requests
+from . import mongo
+from .routers import analytics, auth, catalog, inventory, nosql, repairs, requests
 
-app = FastAPI(title="RepairIQ API", version="0.3.0",
-              description="Repair History & Service Intelligence Database: customers, repairers, requests and matching.")
+app = FastAPI(title="RepairIQ API", version="0.4.0",
+              description="Repair History & Service Intelligence Database: hybrid PostgreSQL + MongoDB API.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://localhost:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth.router)
@@ -15,6 +16,7 @@ app.include_router(requests.router)
 app.include_router(repairs.router)
 app.include_router(inventory.router)
 app.include_router(analytics.router)
+app.include_router(nosql.router)
 
 
 UNIQUE_MESSAGES = {
@@ -51,4 +53,8 @@ async def database_error(_: Request, exc: psycopg2.Error):
 
 @app.get("/health", tags=["System"])
 def health(db=Depends(get_db)):
-    return {"status": "ok", "requests_in_database": q(db, "SELECT count(*) AS n FROM repair_requests", one=True)["n"]}
+    return {
+        "status": "ok",
+        "requests_in_database": q(db, "SELECT count(*) AS n FROM repair_requests", one=True)["n"],
+        "mongodb": mongo.mongo_status(),
+    }

@@ -75,3 +75,10 @@ class FeedbackCreate(BaseModel):
 class Restock(BaseModel):
     part_id: int
     quantity: int = Field(ge=1, le=10000)
+
+
+class RepairNoteCreate(BaseModel):
+    symptoms: list[str] = Field(default_factory=list, max_length=20)
+    diagnostic_steps: list[str] = Field(default_factory=list, max_length=20)
+    technician_tips: Optional[str] = Field(default=None, max_length=1000)
+    tags: list[str] = Field(default_factory=list, max_length=15)

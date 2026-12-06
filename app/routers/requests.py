@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from ..auth import current_user, require
 from ..db import get_db, q
+from .. import mongo
 from ..schemas import RequestCreate, SelectRepairer
 
 router = APIRouter(tags=["Repair requests"])
@@ -50,6 +51,9 @@ def full(db, request_id: int, user):
     row["repair_parts"] = q(db, """SELECT rp.part_id, p.part_name, rp.quantity, rp.unit_cost_at_repair
                                      FROM repair_parts rp JOIN parts p ON p.part_id = rp.part_id
                                     WHERE rp.repair_id = %s ORDER BY p.part_name""", (row["repair"]["repair_id"],)) if row["repair"] else []
+    row["device_specs"] = mongo.get_device_spec(row["device_model_id"])
+    row["repair_note"] = mongo.get_repair_note(row["repair"]["repair_id"]) if row["repair"] else None
+    row["event_log"] = mongo.get_event_log(request_id)
     return row
 
 
@@ -60,6 +64,8 @@ def create_request(body: RequestCreate, user=Depends(require("customer")), db=De
                    VALUES (%s, %s, %s, %s, %s, %s) RETURNING request_id""",
             (user["id"], body.device_model_id, body.reported_fault_id, body.preferred_location_id,
              (body.device_serial_no or "").strip() or None, body.problem_description.strip()), one=True)
+    db.commit()
+    mongo.log_event(row["request_id"], "Submitted", f"customer:{user['id']}")
     return _load(db, row["request_id"], user)
 
 
@@ -77,10 +83,15 @@ def get_request(request_id: int, user=Depends(current_user), db=Depends(get_db))
 
 @router.get("/requests/{request_id}/repairers")
 def match_repairers(request_id: int, fault_id: int | None = None, user=Depends(require("customer")), db=Depends(get_db)):
-    """find_repairers() for this request's device model, fault (reported one unless fault_id is given) and preferred area."""
+    """find_repairers() for this request's device model, fault and preferred area, enriched with MongoDB tags."""
     req = _load(db, request_id, user)
-    return q(db, "SELECT * FROM find_repairers(%s, %s, %s)",
-             (req["device_model_id"], fault_id or req["reported_fault_id"], req["preferred_location_id"]))
+    target_fault = fault_id or req["reported_fault_id"]
+    rows = q(db, "SELECT * FROM find_repairers(%s, %s, %s)",
+             (req["device_model_id"], target_fault, req["preferred_location_id"]))
+    insights = mongo.get_diagnostic_insights(req["device_model_id"], target_fault, limit=5)
+    common_tags = [t["tag"] for t in insights["top_tags"]]
+    common_steps = [s["step"] for s in insights["common_steps"][:3]]
+    return [{**dict(r), "common_tags": common_tags, "common_steps": common_steps} for r in rows]
 
 
 @router.post("/requests/{request_id}/select-repairer")
@@ -95,4 +106,6 @@ def select_repairer(request_id: int, body: SelectRepairer, user=Depends(require(
         raise HTTPException(400, f"This repairer does not repair {req['device_category']}s")
     q(db, "UPDATE repair_requests SET selected_repairer_id = %s, status = 'Repairer Selected' WHERE request_id = %s",
       (body.repairer_id, request_id))
+    db.commit()
+    mongo.log_event(request_id, "Repairer Selected", f"customer:{user['id']}", meta={"repairer_id": body.repairer_id})
     return _load(db, request_id, user)

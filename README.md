@@ -1,6 +1,6 @@
-# RepairIQ API (FastAPI + PostgreSQL)
+# RepairIQ API (FastAPI + PostgreSQL + MongoDB)
 
-Prerequisites: the `repairiq` database is created and loaded (see `../db/README.md`), Python 3.11+.
+Prerequisites: the `repairiq` PostgreSQL database is created and loaded, MongoDB 6.0+ is running on `localhost:27017`, Python 3.11+.
 
 ## Run (Windows)
 
@@ -9,7 +9,8 @@ cd repairiq-backend\api
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env          (then open .env and put your PostgreSQL password in DATABASE_URL)
+copy _.env.example .env          (set PostgreSQL DATABASE_URL and MONGO_URL)
+python db/seed_mongo.py          (populates MongoDB device_specs, repair_notes & repair_event_log)
 uvicorn app.main:app --reload
 ```
 
@@ -50,6 +51,16 @@ Demo logins (password `demo123`): customer `customer@demo.com`, repairer `fixit@
 | `GET /analytics/common-failures` | anyone signed in | view `common_device_failures`; `device_model_id`, `top` |
 | `GET /analytics/spare-parts` | repairer | view `spare_part_usage`; `sort`, `part_category`, `limit` |
 | `GET /analytics/my-shop` | repairer | dashboard: KPIs, revenue, pipeline, monthly trend, top faults, low stock |
+
+### NoSQL — MongoDB (`repair_notes`, `device_specs`, `repair_event_log`)
+
+| Endpoint | Who | Purpose |
+| --- | --- | --- |
+| `GET /device-models/{id}/specs` | anyone | category-specific hardware specs & repairability notes from `device_specs` |
+| `GET /requests/{id}/events` | customer / repairer | timestamped lifecycle timeline from `repair_event_log` |
+| `GET /repairs/{id}/notes` | customer / repairer | technician symptoms, steps, tips & tags from `repair_notes` |
+| `POST /repairs/{id}/notes` | assigned repairer | idempotent upsert of technician notes (unique `repair_id` key) |
+| `GET /analytics/diagnostic-tags` | anyone signed in | top MongoDB diagnostic tags & common steps for a `device_model_id` & `fault_id` |
 
 ## Try the whole flow in /docs
 
