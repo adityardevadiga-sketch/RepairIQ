@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { Field, FaultOptions, Loading, Msg, Status, Stars, inr, pct, useAction, useCatalog, useLoad } from '../ui'
+import { Field, FaultOptions, Loading, ModelOptions, Msg, Status, Stars, inr, pct, useAction, useCatalog, useLoad } from '../ui'
 
 export default function RequestView({ id, role, onBack }) {
   const { data: req, error, reload } = useLoad(() => api(`/requests/${id}`), [id])
@@ -25,82 +25,98 @@ function Summary({ req, role }) {
     <div className="card">
       <div className="row"><h2>#{req.request_id} · {req.device}</h2><Status s={req.status} /></div>
       <p className="mu">Reported: {req.reported_fault} · {req.preferred_area} · {req.request_date}{req.device_serial_no ? ` · S/N ${req.device_serial_no}` : ''}</p>
-      <p>{req.problem_description}</p>
+      <p style={{ marginTop: '10px', fontSize: '15px' }}>{req.problem_description}</p>
       <p className="mu">{role === 'customer' ? (req.selected_shop ? `Repairer: ${req.selected_shop}` : 'No repairer selected yet') : `Customer: ${req.customer_name}`}</p>
 
       {req.diagnoses.length > 0 && (
-        <>
+        <div className="section-div">
           <h3>Diagnosis</h3>
           <div className="scroll"><table>
             <thead><tr><th>Date</th><th>Fault found</th><th>Estimate</th><th>Findings</th><th>Decision</th></tr></thead>
             <tbody>{req.diagnoses.map(d => (
-              <tr key={d.diagnosis_id}><td>{d.diagnosis_date}</td><td>{d.diagnosed_fault}</td><td>{inr(d.estimated_cost)}</td><td>{d.findings}</td><td>{d.customer_decision}</td></tr>
+              <tr key={d.diagnosis_id}><td className="mono">{d.diagnosis_date}</td><td><b>{d.diagnosed_fault}</b></td><td><b>{inr(d.estimated_cost)}</b></td><td>{d.findings}</td><td><Status s={d.customer_decision} /></td></tr>
             ))}</tbody>
           </table></div>
-        </>
+        </div>
       )}
 
       {r && (
-        <>
-          <h3>Repair <Status s={r.status} /></h3>
+        <div className="section-div">
+          <div className="row" style={{ marginBottom: '6px' }}><h3>Repair</h3><Status s={r.status} /></div>
           <p className="mu">
             Started {r.start_date}{r.completion_date ? ` · completed ${r.completion_date}` : ''} · labour {inr(r.labour_cost)} · total {inr(r.total_cost)} · payment {r.payment_status}
             {r.repair_result ? ` · result: ${r.repair_result}` : ''}
           </p>
           {req.repair_parts.length > 0 && (
-            <div className="scroll"><table>
+            <div className="scroll" style={{ marginTop: '10px' }}><table>
               <thead><tr><th>Part</th><th>Qty</th><th>Unit cost</th></tr></thead>
-              <tbody>{req.repair_parts.map(p => <tr key={p.part_id}><td>{p.part_name}</td><td>{p.quantity}</td><td>{inr(p.unit_cost_at_repair)}</td></tr>)}</tbody>
+              <tbody>{req.repair_parts.map(p => <tr key={p.part_id}><td><b>{p.part_name}</b></td><td>{p.quantity}</td><td>{inr(p.unit_cost_at_repair)}</td></tr>)}</tbody>
             </table></div>
           )}
-          {r.status === 'Completed' && <p>{r.warranty_period_days ? `Warranty: ${r.warranty_period_days} days, valid until ${r.warranty_end}${r.warranty_terms ? ` (${r.warranty_terms})` : ''}` : 'No warranty'}</p>}
+          {r.status === 'Completed' && <p className="estimate-banner" style={{ marginTop: '12px' }}>{r.warranty_period_days ? `Warranty: ${r.warranty_period_days} days, valid until ${r.warranty_end}${r.warranty_terms ? ` (${r.warranty_terms})` : ''}` : 'No warranty'}</p>}
           {r.feedback_rating && <p>Customer feedback: <Stars n={r.feedback_rating} />{r.feedback_comments ? ` · ${r.feedback_comments}` : ''}</p>}
-        </>
+        </div>
       )}
 
       {req.device_specs?.specs && Object.keys(req.device_specs.specs).length > 0 && (
-        <>
-          <h3>Device specifications</h3>
-          <p className="mu">
-            {Object.entries(req.device_specs.specs)
-              .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`)
-              .join(' · ')}
-          </p>
-          {req.device_specs.repairability_notes && <p className="mu">Repairability: {req.device_specs.repairability_notes}</p>}
-        </>
+        <div className="section-div">
+          <div className="row" style={{ marginBottom: '8px' }}>
+            <h3>Device specifications</h3>
+            <span className="tag-chip">MongoDB · device_specs</span>
+          </div>
+          <div className="spec-grid">
+            {Object.entries(req.device_specs.specs).map(([k, v]) => (
+              <div className="spec-item" key={k}>
+                <div className="spec-k">{k.replace(/_/g, ' ')}</div>
+                <div className="spec-v">{Array.isArray(v) ? v.join(', ') : String(v)}</div>
+              </div>
+            ))}
+          </div>
+          {req.device_specs.repairability_notes && (
+            <p className="mu" style={{ marginTop: '6px' }}><b>Repairability:</b> {req.device_specs.repairability_notes}</p>
+          )}
+        </div>
       )}
 
       {req.repair_note && (
-        <>
-          <h3>Technician repair notes</h3>
-          {req.repair_note.symptoms?.length > 0 && <p><b>Symptoms:</b> {req.repair_note.symptoms.join('; ')}</p>}
-          {req.repair_note.diagnostic_steps?.length > 0 && (
-            <div>
-              <b>Diagnostic steps:</b>
-              <ol style={{ margin: '4px 0 8px 18px' }}>
-                {req.repair_note.diagnostic_steps.map((s, i) => <li key={i}>{s}</li>)}
-              </ol>
-            </div>
-          )}
-          {req.repair_note.technician_tips && <p><b>Tips:</b> {req.repair_note.technician_tips}</p>}
-          {req.repair_note.tags?.length > 0 && (
-            <p style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {req.repair_note.tags.map(t => <span className="chip" key={t}>#{t}</span>)}
-            </p>
-          )}
-        </>
+        <div className="section-div">
+          <div className="row" style={{ marginBottom: '8px' }}>
+            <h3>Technician repair notes</h3>
+            <span className="tag-chip">MongoDB · repair_notes</span>
+          </div>
+          <div className="note-box">
+            {req.repair_note.symptoms?.length > 0 && <p><b>Symptoms:</b> {req.repair_note.symptoms.join('; ')}</p>}
+            {req.repair_note.diagnostic_steps?.length > 0 && (
+              <div>
+                <b>Diagnostic steps:</b>
+                <ol style={{ margin: '4px 0 8px 18px' }}>
+                  {req.repair_note.diagnostic_steps.map((s, i) => <li key={i}>{s}</li>)}
+                </ol>
+              </div>
+            )}
+            {req.repair_note.technician_tips && <p><b>Tips:</b> {req.repair_note.technician_tips}</p>}
+            {req.repair_note.tags?.length > 0 && (
+              <div className="tag-list">
+                {req.repair_note.tags.map(t => <span className="tag-chip" key={t}>#{t}</span>)}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {req.event_log?.length > 0 && (
-        <>
-          <h3>Activity timeline</h3>
+        <div className="section-div">
+          <div className="row" style={{ marginBottom: '8px' }}>
+            <h3>Activity timeline</h3>
+            <span className="tag-chip">MongoDB · repair_event_log</span>
+          </div>
           <div className="scroll"><table>
             <thead><tr><th>Stage</th><th>Actor</th><th>Timestamp</th></tr></thead>
             <tbody>{req.event_log.map((ev, i) => (
-              <tr key={i}><td>{ev.stage}</td><td>{ev.actor}</td><td>{(ev.at || '').replace('T', ' ').slice(0, 19)}</td></tr>
+              <tr key={i}><td><Status s={ev.stage} /></td><td className="mono">{ev.actor}</td><td className="mono">{(ev.at || '').replace('T', ' ').slice(0, 19)}</td></tr>
             ))}</tbody>
           </table></div>
-        </>
+        </div>
       )}
     </div>
   )
@@ -152,13 +168,13 @@ function Compare({ req, reload }) {
     <div className="card">
       <h3>Choose a repairer</h3>
       {est.repairs > 0
-        ? <p className="mu">Across {est.repairs} past repairs of this device and fault, the typical cost is {inr(est.typical_low)} to {inr(est.typical_high)}, it takes about {est.avg_days} days, and {pct(est.success_rate_pct)} succeed.</p>
+        ? <div className="estimate-banner">Across <b>{est.repairs}</b> past repairs of this device and fault, the typical cost is <b>{inr(est.typical_low)} to {inr(est.typical_high)}</b>, it takes about {est.avg_days} days, and {pct(est.success_rate_pct)} succeed.</div>
         : <p className="mu">There is no repair history for this device and fault yet.</p>}
       {ranked[0]?.common_tags?.length > 0 && (
-        <p className="mu" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-          <span>Common diagnostic tags:</span>
-          {ranked[0].common_tags.map(t => <span className="chip" key={t}>#{t}</span>)}
-        </p>
+        <div className="tag-list">
+          <span className="mu">Common diagnostic tags:</span>
+          {ranked[0].common_tags.map(t => <span className="tag-chip" key={t}>#{t}</span>)}
+        </div>
       )}
       <Msg error={act.error} />
       {ranked.length > 0 ? (
@@ -167,10 +183,10 @@ function Compare({ req, reload }) {
           <thead><tr><th>Repairer</th><th>Similar repairs</th><th>Success rate</th><th>Avg cost</th><th>Avg time</th><th></th></tr></thead>
           <tbody>{ranked.map((r, i) => (
             <tr key={r.repairer_id}>
-              <td><b>{i + 1}. {r.shop_name}</b><div className="mu">{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div></td>
-              <td>{r.similar_repairs}</td><td>{pct(r.success_rate * 100)}</td><td>{inr(r.avg_cost)}</td><td>{r.avg_days} days</td>
+              <td><span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b><div className="mu" style={{ marginLeft: '30px' }}>{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div></td>
+              <td>{r.similar_repairs}</td><td><span className="chip ok">{pct(r.success_rate * 100)}</span></td><td>{inr(r.avg_cost)}</td><td>{r.avg_days} days</td>
               <td>{req.selected_repairer_id === r.repairer_id
-                ? <span className="chip ok">Chosen</span>
+                ? <span className="chip dot ok">Chosen</span>
                 : <button className="btn small" disabled={act.busy} onClick={() => pick(r.repairer_id)}>Select</button>}</td>
             </tr>
           ))}</tbody>
@@ -181,7 +197,7 @@ function Compare({ req, reload }) {
           <div className="scroll"><table>
             <thead><tr><th>Repairer</th><th>Repairs completed</th><th>Success rate</th><th></th></tr></thead>
             <tbody>{everyone.map(r => (
-              <tr key={r.repairer_id}><td>{r.shop_name}<div className="mu">{r.area}</div></td><td>{r.repairs_completed}</td><td>{pct(r.success_rate_pct)}</td>
+              <tr key={r.repairer_id}><td><b>{r.shop_name}</b><div className="mu">{r.area}</div></td><td>{r.repairs_completed}</td><td>{pct(r.success_rate_pct)}</td>
                 <td><button className="btn small" disabled={act.busy} onClick={() => pick(r.repairer_id)}>Select</button></td></tr>
             ))}</tbody>
           </table></div>
@@ -335,7 +351,7 @@ function Parts({ req, reload }) {
         <div className="scroll"><table>
           <thead><tr><th>Part</th><th>Qty</th><th>Unit cost</th><th></th></tr></thead>
           <tbody>{req.repair_parts.map(p => (
-            <tr key={p.part_id}><td>{p.part_name}</td><td>{p.quantity}</td><td>{inr(p.unit_cost_at_repair)}</td>
+            <tr key={p.part_id}><td><b>{p.part_name}</b></td><td>{p.quantity}</td><td>{inr(p.unit_cost_at_repair)}</td>
               <td><button className="btn small ghost" disabled={act.busy} onClick={() => remove(p.part_id)}>Remove</button></td></tr>
           ))}</tbody>
         </table></div>
@@ -379,7 +395,7 @@ function CompleteForm({ req, reload }) {
         <Field label="Labour cost (₹)"><input type="number" min="0" step="any" value={v.labour_cost} onChange={set('labour_cost')} /></Field>
         <Field label="Warranty (days, 0 = none)"><input type="number" min="0" value={v.warranty_days} onChange={set('warranty_days')} /></Field>
       </div>
-      <Field label="Warranty terms"><input value={v.warranty_terms} onChange={set('warranty_terms')} maxLength={500} placeholder="e.g. Covers the replaced part only" /></Field>
+      <Field label="Warranty terms"><input value={v.warranty_terms} onChange={e => setV({ ...v, warranty_terms: e.target.value })} maxLength={500} placeholder="e.g. Covers the replaced part only" /></Field>
       <Msg error={act.error} />
       <button className="btn" disabled={act.busy}>Complete repair</button>
     </form>

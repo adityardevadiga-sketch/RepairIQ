@@ -25,22 +25,29 @@ function Form({ cat, onCreated }) {
   }
 
   return (
-    <form className="card" onSubmit={submit}>
-      <h2>New repair request</h2>
-      <p className="mu">Describe the device and the problem. Next you will see which repairers have the most relevant experience.</p>
-      <div className="grid">
-        <Field label="Device model"><select value={v.device_model_id} onChange={num('device_model_id')}><ModelOptions models={cat.models} /></select></Field>
-        <Field label="Fault you noticed"><select value={v.reported_fault_id} onChange={num('reported_fault_id')}><FaultOptions faults={cat.faults} /></select></Field>
-        <Field label="Preferred location">
-          <select value={v.preferred_location_id} onChange={num('preferred_location_id')}>
-            {cat.locations.map(l => <option key={l.location_id} value={l.location_id}>{l.area}, {l.city}</option>)}
-          </select>
-        </Field>
-        <Field label="Device serial number (optional)"><input value={v.device_serial_no} onChange={txt('device_serial_no')} maxLength={40} /></Field>
+    <div>
+      <div className="page-head">
+        <div>
+          <h2>New repair request</h2>
+          <p className="mu">Describe the device and the problem. Next you will see which repairers have the most relevant experience.</p>
+        </div>
       </div>
-      <Field label="Problem description"><textarea value={v.problem_description} onChange={txt('problem_description')} minLength={5} required placeholder="e.g. Screen flickers and turns off after a few minutes" /></Field>
-      <Msg error={act.error} />
-      <button className="btn" disabled={act.busy}>Submit request</button>
-    </form>
+
+      <form className="card" onSubmit={submit}>
+        <div className="grid">
+          <Field label="Device model"><select value={v.device_model_id} onChange={num('device_model_id')}><ModelOptions models={cat.models} /></select></Field>
+          <Field label="Fault you noticed"><select value={v.reported_fault_id} onChange={num('reported_fault_id')}><FaultOptions faults={cat.faults} /></select></Field>
+          <Field label="Preferred location">
+            <select value={v.preferred_location_id} onChange={num('preferred_location_id')}>
+              {cat.locations.map(l => <option key={l.location_id} value={l.location_id}>{l.area}, {l.city}</option>)}
+            </select>
+          </Field>
+          <Field label="Device serial number (optional)"><input value={v.device_serial_no} onChange={txt('device_serial_no')} maxLength={40} placeholder="e.g. SN-2026-001" /></Field>
+        </div>
+        <Field label="Problem description"><textarea value={v.problem_description} onChange={txt('problem_description')} minLength={5} required placeholder="e.g. Screen flickers and turns off after a few minutes" /></Field>
+        <Msg error={act.error} />
+        <button className="btn" disabled={act.busy}>Submit request</button>
+      </form>
+    </div>
   )
 }

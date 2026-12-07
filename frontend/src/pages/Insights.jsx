@@ -8,6 +8,12 @@ export default function Insights({ role }) {
   if (!cat) return <Loading />
   return (
     <div>
+      <div className="page-head">
+        <div>
+          <h2>Service intelligence &amp; insights</h2>
+          <p className="mu">Historical cost benchmarks, repairer performance, common failure modes, and spare part demand.</p>
+        </div>
+      </div>
       <Estimator cat={cat} />
       <Ranking />
       <Failures cat={cat} />
@@ -31,7 +37,7 @@ function Estimator({ cat }) {
       <Msg error={error} />
       {data && (data.repairs === 0
         ? <p className="mu">No repairs recorded for this device and fault yet.</p>
-        : <p>Based on <b>{data.repairs}</b> repairs by {data.repairers} shops: typically <b>{inr(data.typical_low)} to {inr(data.typical_high)}</b> (range {inr(data.min_cost)} to {inr(data.max_cost)}), about {data.avg_days} days, {pct(data.success_rate_pct)} successful.</p>)}
+        : <div className="estimate-banner">Based on <b>{data.repairs}</b> repairs by {data.repairers} shops: typically <b>{inr(data.typical_low)} to {inr(data.typical_high)}</b> (range {inr(data.min_cost)} to {inr(data.max_cost)}), about {data.avg_days} days, {pct(data.success_rate_pct)} successful.</div>)}
     </div>
   )
 }
@@ -41,7 +47,7 @@ function Ranking() {
   const { data, error } = useLoad(() => api('/analytics/repairers', { params: { sort, order: sort === 'avg_total_cost' || sort === 'avg_days' ? 'asc' : 'desc' } }), [sort])
   return (
     <div className="card scroll">
-      <div className="row"><h3>Repairers</h3>
+      <div className="row" style={{ marginBottom: '10px' }}><h3>Repairers</h3>
         <label className="inline">Sort by
           <select value={sort} onChange={e => setSort(e.target.value)}>
             <option value="repairs_completed">Most repairs</option><option value="success_rate_pct">Success rate</option>
@@ -53,9 +59,12 @@ function Ranking() {
       {!data ? <Loading /> : (
         <table>
           <thead><tr><th>Shop</th><th>Area</th><th>Repairs</th><th>Success</th><th>Avg cost</th><th>Avg days</th><th>Rating</th></tr></thead>
-          <tbody>{data.map(r => (
-            <tr key={r.repairer_id}><td>{r.shop_name}<div className="mu">{r.technician_name}</div></td><td>{r.area}</td><td>{r.repairs_completed}</td>
-              <td>{pct(r.success_rate_pct)}</td><td>{inr(r.avg_total_cost)}</td><td>{r.avg_days ?? '–'}</td><td>{r.avg_rating ?? '–'}</td></tr>
+          <tbody>{data.map((r, i) => (
+            <tr key={r.repairer_id}>
+              <td><span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b><div className="mu" style={{ marginLeft: '30px' }}>{r.technician_name}</div></td>
+              <td>{r.area}</td><td>{r.repairs_completed}</td>
+              <td><span className="chip ok">{pct(r.success_rate_pct)}</span></td><td>{inr(r.avg_total_cost)}</td><td>{r.avg_days ?? '–'}</td><td>{r.avg_rating ?? '–'}</td>
+            </tr>
           ))}</tbody>
         </table>
       )}
@@ -76,7 +85,7 @@ function Failures({ cat }) {
         <div className="hbar" key={r.fault_name}>
           <span>{r.fault_name}</span>
           <div className="track"><div className="fill" style={{ width: `${(r.repairs / max) * 100}%` }} /></div>
-          <b>{r.repairs}</b>
+          <b className="num">{r.repairs}</b>
         </div>
       ))}
     </div>
@@ -93,8 +102,8 @@ function CostByFault() {
         <table>
           <thead><tr><th>Device</th><th>Fault type</th><th>Repairs</th><th>Avg labour</th><th>Avg total</th><th>Range</th></tr></thead>
           <tbody>{data.map(r => (
-            <tr key={r.device_category + r.fault_category}><td>{r.device_category}</td><td>{r.fault_category}</td><td>{r.repairs}</td>
-              <td>{inr(r.avg_labour)}</td><td>{inr(r.avg_total)}</td><td>{inr(r.min_total)} – {inr(r.max_total)}</td></tr>
+            <tr key={r.device_category + r.fault_category}><td><b>{r.device_category}</b></td><td>{r.fault_category}</td><td>{r.repairs}</td>
+              <td>{inr(r.avg_labour)}</td><td><b>{inr(r.avg_total)}</b></td><td className="mu">{inr(r.min_total)} – {inr(r.max_total)}</td></tr>
           ))}</tbody>
         </table>
       )}
@@ -111,7 +120,7 @@ function SpareParts() {
       {!data ? <Loading /> : (
         <table>
           <thead><tr><th>Part</th><th>Units used</th><th>Repairs</th><th>Parts revenue</th><th>Units in stock</th></tr></thead>
-          <tbody>{data.map(p => <tr key={p.part_id}><td>{p.part_name}</td><td>{p.units_used}</td><td>{p.repairs_using}</td><td>{inr(p.parts_revenue)}</td><td>{p.units_in_stock}</td></tr>)}</tbody>
+          <tbody>{data.map(p => <tr key={p.part_id}><td><b>{p.part_name}</b></td><td>{p.units_used}</td><td>{p.repairs_using}</td><td>{inr(p.parts_revenue)}</td><td>{p.units_in_stock}</td></tr>)}</tbody>
         </table>
       )}
     </div>

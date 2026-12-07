@@ -20,6 +20,14 @@ export default function Inventory() {
   }
   return (
     <div>
+      <div className="page-head">
+        <div>
+          <h2>Shop inventory</h2>
+          <p className="mu">Track spare part availability and restock low-quantity components.</p>
+        </div>
+        <span className="chip">{data.stock.length} parts stocked</span>
+      </div>
+
       <form className="card" onSubmit={restock}>
         <h3>Restock</h3>
         <div className="grid">
@@ -38,8 +46,8 @@ export default function Inventory() {
         <table>
           <thead><tr><th>Part</th><th>Category</th><th>List price</th><th>In stock</th></tr></thead>
           <tbody>{data.stock.map(p => (
-            <tr key={p.part_id}><td>{p.part_name}</td><td>{p.part_category}</td><td>{inr(p.list_price)}</td>
-              <td>{p.quantity <= 2 ? <span className="chip er">{p.quantity} low</span> : p.quantity}</td></tr>
+            <tr key={p.part_id}><td><b>{p.part_name}</b></td><td><span className="tag-chip">{p.part_category}</span></td><td>{inr(p.list_price)}</td>
+              <td>{p.quantity <= 2 ? <span className="chip dot er">{p.quantity} low</span> : <span className="num">{p.quantity}</span>}</td></tr>
           ))}</tbody>
         </table>
       </div>

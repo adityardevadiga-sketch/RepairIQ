@@ -4,11 +4,11 @@ import { api } from './api'
 export const inr = n => (n == null ? '–' : '₹' + Math.round(Number(n)).toLocaleString('en-IN'))
 export const pct = n => (n == null ? '–' : Number(n).toFixed(0) + '%')
 const TONE = { Completed: 'ok', Approved: 'ok', Rejected: 'er', Diagnosed: 'wa', 'In Progress': 'wa' }
-export const Status = ({ s }) => <span className={'chip ' + (TONE[s] || '')}>{s}</span>
+export const Status = ({ s }) => <span className={'chip dot ' + (TONE[s] || '')}>{s}</span>
 export const Field = ({ label, children }) => <label className="f"><span>{label}</span>{children}</label>
 export const Msg = ({ error }) => (error ? <p className="err" role="alert">{error}</p> : null)
-export const Loading = () => <p className="mu">Loading…</p>
-export const Stars = ({ n }) => <span aria-label={`${n} out of 5`}>{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>
+export const Loading = () => <p className="mu loading-box">Loading…</p>
+export const Stars = ({ n }) => <span className="stars" aria-label={`${n} out of 5`}>{'★'.repeat(n)}{'☆'.repeat(5 - n)}</span>
 
 /** Load data when the component appears (and whenever deps change). reload() refreshes it. */
 export function useLoad(fn, deps = []) {
