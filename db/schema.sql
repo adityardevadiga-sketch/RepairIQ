@@ -322,6 +322,46 @@ CREATE TRIGGER after_repair_parts_sync
 AFTER INSERT OR UPDATE OR DELETE ON repair_parts
 FOR EACH ROW EXECUTE FUNCTION trg_repair_parts_sync();
 
+-- 8. Immutability guard: once a repair is Completed, disallow direct edits to cost, result, dates, or payment
+CREATE OR REPLACE FUNCTION trg_lock_completed_repair() RETURNS TRIGGER AS $$
+BEGIN
+    IF OLD.status = 'Completed' AND (
+        NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.diagnosis_id IS DISTINCT FROM OLD.diagnosis_id
+        OR NEW.start_date IS DISTINCT FROM OLD.start_date
+        OR NEW.completion_date IS DISTINCT FROM OLD.completion_date
+        OR NEW.labour_cost IS DISTINCT FROM OLD.labour_cost
+        OR NEW.payment_status IS DISTINCT FROM OLD.payment_status
+        OR NEW.repair_result IS DISTINCT FROM OLD.repair_result
+        OR (NEW.total_cost IS DISTINCT FROM OLD.total_cost AND pg_trigger_depth() <= 1)
+    ) THEN
+        RAISE EXCEPTION 'Completed repairs are immutable and cannot be altered' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER before_completed_repair_lock
+BEFORE UPDATE ON repairs
+FOR EACH ROW EXECUTE FUNCTION trg_lock_completed_repair();
+
+-- 9. Immutability guard: disallow adding or editing parts after a repair is Completed
+CREATE OR REPLACE FUNCTION trg_lock_completed_repair_parts() RETURNS TRIGGER AS $$
+DECLARE
+    v_status VARCHAR(20);
+BEGIN
+    SELECT status INTO v_status FROM repairs WHERE repair_id = NEW.repair_id;
+    IF v_status = 'Completed' THEN
+        RAISE EXCEPTION 'Parts cannot be modified after a repair is completed' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER before_completed_repair_parts_lock
+BEFORE INSERT OR UPDATE ON repair_parts
+FOR EACH ROW EXECUTE FUNCTION trg_lock_completed_repair_parts();
+
 -- =============================================================================
 -- ANALYTICAL VIEWS
 -- =============================================================================
@@ -450,6 +490,77 @@ FROM parts p
 LEFT JOIN used u  ON u.part_id = p.part_id
 LEFT JOIN stock s ON s.part_id = p.part_id;
 
+-- 7. Anti-gaming & behavioral trust audit view (Bayesian smoothing, bounce-backs, quote drift, anomalies)
+CREATE OR REPLACE VIEW repairer_trust_audit AS
+WITH fact_enriched AS (
+    SELECT
+        f.repair_id,
+        f.request_id,
+        f.repairer_id,
+        f.days_taken,
+        f.total_cost,
+        f.success_score,
+        dg.estimated_cost,
+        rq.customer_id,
+        EXISTS (
+            SELECT 1
+              FROM repair_requests rq2
+              LEFT JOIN diagnoses dg2 ON dg2.request_id = rq2.request_id
+             WHERE rq2.request_id <> f.request_id
+               AND rq.device_serial_no IS NOT NULL
+               AND rq2.device_serial_no = rq.device_serial_no
+               AND COALESCE(dg2.diagnosed_fault_id, rq2.reported_fault_id) = f.fault_id
+               AND rq2.request_date BETWEEN f.completion_date AND (f.completion_date + 90)
+        ) AS is_bounce_back
+    FROM repair_facts f
+    JOIN diagnoses dg        ON dg.diagnosis_id = (SELECT diagnosis_id FROM repairs WHERE repair_id = f.repair_id)
+    JOIN repair_requests rq  ON rq.request_id = f.request_id
+),
+cust_concentration AS (
+    SELECT
+        repairer_id,
+        MAX(cnt)::NUMERIC AS top_cust_cnt,
+        SUM(cnt)::NUMERIC AS total_cust_cnt
+    FROM (
+        SELECT repairer_id, customer_id, COUNT(*) AS cnt
+        FROM fact_enriched
+        GROUP BY repairer_id, customer_id
+    ) c
+    GROUP BY repairer_id
+),
+agg AS (
+    SELECT
+        rp.repairer_id,
+        rp.shop_name,
+        l.area,
+        COUNT(fe.repair_id)::INT AS repairs_completed,
+        ROUND(AVG(fe.success_score) * 100, 1) AS raw_success_pct,
+        ROUND(((COALESCE(SUM(CASE WHEN fe.is_bounce_back THEN 0.0 ELSE fe.success_score END), 0) + 4.0)
+               / (COUNT(fe.repair_id) + 5.0)) * 100, 1) AS bayesian_success_pct,
+        COUNT(*) FILTER (WHERE fe.is_bounce_back)::INT AS bounce_back_count,
+        COALESCE(ROUND(AVG(CASE WHEN fe.estimated_cost > 0
+                                THEN ((fe.total_cost - fe.estimated_cost) / fe.estimated_cost) * 100
+                                ELSE 0 END), 1), 0.0) AS avg_quote_drift_pct,
+        COUNT(*) FILTER (
+            WHERE fe.repair_id IS NOT NULL
+              AND (fe.days_taken = 0 OR fe.total_cost < 500)
+        )::INT AS suspicious_repairs,
+        COALESCE(ROUND((cc.top_cust_cnt / NULLIF(cc.total_cust_cnt, 0)) * 100, 1), 0.0) AS repeat_customer_max_pct
+    FROM repairers rp
+    JOIN locations l ON l.location_id = rp.location_id
+    LEFT JOIN fact_enriched fe ON fe.repairer_id = rp.repairer_id
+    LEFT JOIN cust_concentration cc ON cc.repairer_id = rp.repairer_id
+    GROUP BY rp.repairer_id, rp.shop_name, l.area, cc.top_cust_cnt, cc.total_cust_cnt
+)
+SELECT
+    a.*,
+    CASE
+        WHEN a.bounce_back_count >= 2 OR a.suspicious_repairs >= 3 OR a.avg_quote_drift_pct > 25 THEN 'Flagged'
+        WHEN a.bounce_back_count >= 1 OR a.suspicious_repairs >= 1 OR a.avg_quote_drift_pct > 15 THEN 'Watch'
+        ELSE 'Verified'
+    END AS trust_status
+FROM agg a;
+
 -- =============================================================================
 -- REPAIRER RECOMMENDATION FUNCTION
 -- =============================================================================
@@ -484,13 +595,31 @@ BEGIN
             rp.technician_name,
             l.area,
             COUNT(f.repair_id) AS sim_cnt,
-            ROUND(AVG(f.success_score), 4) AS succ_rate,
+            -- Bayesian-smoothed success rate (prior p0 = 0.80, m = 5) with 90-day serial bounce-back penalty
+            ROUND((
+                (SUM(
+                    CASE
+                        WHEN EXISTS (
+                            SELECT 1
+                              FROM repair_requests rq2
+                              LEFT JOIN diagnoses dg2 ON dg2.request_id = rq2.request_id
+                             WHERE rq2.request_id <> f.request_id
+                               AND rq1.device_serial_no IS NOT NULL
+                               AND rq2.device_serial_no = rq1.device_serial_no
+                               AND COALESCE(dg2.diagnosed_fault_id, rq2.reported_fault_id) = f.fault_id
+                               AND rq2.request_date BETWEEN f.completion_date AND (f.completion_date + 90)
+                        ) THEN 0.0
+                        ELSE f.success_score
+                    END
+                ) + 4.0) / (COUNT(f.repair_id) + 5.0)
+            )::NUMERIC, 4) AS succ_rate,
             ROUND(AVG(f.total_cost), 2) AS mean_cost,
             ROUND(AVG(f.days_taken), 1) AS mean_days,
             (rp.location_id = p_preferred_location_id) AS is_near
         FROM repairers rp
-        JOIN locations l    ON l.location_id = rp.location_id
-        JOIN repair_facts f ON f.repairer_id = rp.repairer_id
+        JOIN locations l       ON l.location_id = rp.location_id
+        JOIN repair_facts f    ON f.repairer_id = rp.repairer_id
+        JOIN repair_requests rq1 ON rq1.request_id = f.request_id
         WHERE rp.specialization IN ('Both', v_category)
           AND f.device_model_id = p_device_model_id
           AND f.fault_id = p_fault_id

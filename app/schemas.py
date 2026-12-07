@@ -82,3 +82,8 @@ class RepairNoteCreate(BaseModel):
     diagnostic_steps: list[str] = Field(default_factory=list, max_length=20)
     technician_tips: Optional[str] = Field(default=None, max_length=1000)
     tags: list[str] = Field(default_factory=list, max_length=15)
+
+
+class OutcomeVerification(BaseModel):
+    status: Literal["Confirmed", "Disputed"]
+    note: Optional[str] = Field(default=None, max_length=500)

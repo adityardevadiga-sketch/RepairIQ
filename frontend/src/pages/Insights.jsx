@@ -16,6 +16,7 @@ export default function Insights({ role }) {
       </div>
       <Estimator cat={cat} />
       <Ranking />
+      <TrustAudit />
       <Failures cat={cat} />
       <CostByFault />
       {role === 'repairer' && <SpareParts />}
@@ -66,6 +67,72 @@ function Ranking() {
               <td><span className="chip ok">{pct(r.success_rate_pct)}</span></td><td>{inr(r.avg_total_cost)}</td><td>{r.avg_days ?? '–'}</td><td>{r.avg_rating ?? '–'}</td>
             </tr>
           ))}</tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+function TrustAudit() {
+  const { data, error } = useLoad(() => api('/analytics/trust-audit'), [])
+  return (
+    <div className="card scroll">
+      <div className="row" style={{ marginBottom: '10px' }}>
+        <div>
+          <h3>Anti-gaming trust &amp; external web audit</h3>
+          <p className="mu">Combines Bayesian smoothing, 90-day serial bounce-backs, quote drift, and MongoDB Google/GSTIN signals.</p>
+        </div>
+        <span className="tag-chip">SQL View + MongoDB · repairer_external_signals</span>
+      </div>
+      <Msg error={error} />
+      {!data ? <Loading /> : (
+        <table>
+          <thead>
+            <tr>
+              <th>Shop &amp; KYC</th>
+              <th>Bayesian success</th>
+              <th>Bounce-backs</th>
+              <th>Quote drift</th>
+              <th>Google web</th>
+              <th>Blended trust</th>
+              <th>Audit status</th>
+            </tr>
+          </thead>
+          <tbody>{data.map(r => {
+            const ext = r.external_signal
+            const gRat = ext?.google_rating
+            const gCnt = ext?.google_review_count
+            const flags = ext?.web_red_flags || []
+            const statusClass = r.divergence_alert || r.trust_status === 'Flagged'
+              ? 'er'
+              : (r.trust_status === 'Watch' ? 'warn' : 'ok')
+            const statusLabel = r.divergence_alert ? 'Divergence alert' : r.trust_status
+            return (
+              <tr key={r.repairer_id}>
+                <td>
+                  <b>{r.shop_name}</b>
+                  <div className="tag-list" style={{ margin: '4px 0 0' }}>
+                    <span className={`chip ${ext?.gstin_verified ? 'ok' : 'warn'}`}>
+                      {ext?.gstin_verified ? 'GSTIN verified' : 'GSTIN unverified'}
+                    </span>
+                  </div>
+                </td>
+                <td><span className="chip ok">{pct(r.bayesian_success_pct)}</span></td>
+                <td>{r.bounce_back_count > 0 ? <span className="chip er">{r.bounce_back_count}</span> : '0'}</td>
+                <td className="mono">{Number(r.avg_quote_drift_pct) >= 0 ? `+${r.avg_quote_drift_pct}%` : `${r.avg_quote_drift_pct}%`}</td>
+                <td>
+                  {gRat != null ? <><b>{gRat}★</b> <span className="mu">({gCnt})</span></> : '–'}
+                  {flags.length > 0 && (
+                    <div className="tag-list" style={{ margin: '4px 0 0' }}>
+                      {flags.map(f => <span className="tag-chip" key={f}>{f.replace(/_/g, ' ')}</span>)}
+                    </div>
+                  )}
+                </td>
+                <td><b>{pct(r.blended_trust_score)}</b></td>
+                <td><span className={`chip dot ${statusClass}`}>{statusLabel}</span></td>
+              </tr>
+            )
+          })}</tbody>
         </table>
       )}
     </div>

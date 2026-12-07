@@ -71,6 +71,7 @@ def ensure_indexes(db=None):
     db.device_specs.create_index([("device_model_id", ASCENDING)], unique=True)
     db.repair_event_log.create_index([("request_id", ASCENDING)], unique=True)
     db.repair_event_log.create_index([("repair_id", ASCENDING)])
+    db.repairer_external_signals.create_index([("repairer_id", ASCENDING)], unique=True)
 
 
 def mongo_status():
@@ -84,6 +85,7 @@ def mongo_status():
             "repair_notes": db.repair_notes.count_documents({}),
             "device_specs": db.device_specs.count_documents({}),
             "repair_event_log": db.repair_event_log.count_documents({}),
+            "external_signals": db.repairer_external_signals.count_documents({}),
         }
     except PyMongoError:
         return {"status": "unavailable", "database": MONGO_DB}
@@ -210,3 +212,73 @@ def get_event_log(request_id: int):
         return doc["events"] if doc and "events" in doc else []
     except PyMongoError:
         return []
+
+
+# ---------------------------------------------------------------------------
+# Two-key customer outcome verification (stored on repair_event_log)
+# ---------------------------------------------------------------------------
+def record_customer_outcome(
+    request_id: int,
+    repair_id: int,
+    customer_id: int,
+    status: str,
+    note: str | None = None,
+):
+    """Record customer-side verification ('Confirmed' or 'Disputed') in MongoDB event log."""
+    db = get_mongo_db()
+    now = _now()
+    clean_note = (note or "").strip() or None
+    stage = "Outcome Confirmed" if status == "Confirmed" else "Outcome Disputed"
+    actor = f"customer:{int(customer_id)}"
+    event = {"stage": stage, "actor": actor, "at": now}
+    if clean_note:
+        event["note"] = clean_note
+    outcome = {
+        "status": status,
+        "note": clean_note,
+        "verified_at": now,
+        "actor": actor,
+    }
+    db.repair_event_log.update_one(
+        {"request_id": int(request_id)},
+        {
+            "$push": {"events": event},
+            "$set": {"repair_id": int(repair_id), "customer_outcome": outcome},
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+    return _clean_doc(outcome)
+
+
+def get_customer_outcome(request_id: int):
+    try:
+        db = get_mongo_db()
+        doc = _clean_doc(db.repair_event_log.find_one({"request_id": int(request_id)}, {"customer_outcome": 1}))
+        return doc.get("customer_outcome") if doc else None
+    except PyMongoError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# repairer_external_signals (simulated external web reputation & KYC check)
+# ---------------------------------------------------------------------------
+def get_external_signals_map():
+    try:
+        db = get_mongo_db()
+        rows = {}
+        for doc in db.repairer_external_signals.find({}):
+            c = _clean_doc(doc)
+            if c and "repairer_id" in c:
+                rows[int(c["repairer_id"])] = c
+        return rows
+    except PyMongoError:
+        return {}
+
+
+def get_external_signal(repairer_id: int):
+    try:
+        db = get_mongo_db()
+        return _clean_doc(db.repairer_external_signals.find_one({"repairer_id": int(repairer_id)}))
+    except PyMongoError:
+        return None

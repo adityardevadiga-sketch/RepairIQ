@@ -54,6 +54,14 @@ function Summary({ req, role }) {
             </table></div>
           )}
           {r.status === 'Completed' && <p className="estimate-banner" style={{ marginTop: '12px' }}>{r.warranty_period_days ? `Warranty: ${r.warranty_period_days} days, valid until ${r.warranty_end}${r.warranty_terms ? ` (${r.warranty_terms})` : ''}` : 'No warranty'}</p>}
+          {req.customer_outcome && (
+            <p style={{ marginTop: '6px' }}>
+              <span className={`chip dot ${req.customer_outcome.status === 'Confirmed' ? 'ok' : 'warn'}`}>
+                Outcome {req.customer_outcome.status.toLowerCase()} by customer
+              </span>
+              {req.customer_outcome.note ? <span className="mu"> · {req.customer_outcome.note}</span> : null}
+            </p>
+          )}
           {r.feedback_rating && <p>Customer feedback: <Stars n={r.feedback_rating} />{r.feedback_comments ? ` · ${r.feedback_comments}` : ''}</p>}
         </div>
       )}
@@ -145,7 +153,14 @@ function CustomerActions({ req, reload }) {
   }
   if (req.status === 'Rejected') return <p className="card mu">You rejected the estimate. {req.selected_shop} can send a new one.</p>
   if (req.status === 'Approved') return <p className="card mu">Estimate approved. {req.selected_shop} will carry out the repair.</p>
-  if (req.status === 'Completed' && req.repair && !req.repair.feedback_rating) return <FeedbackForm repairId={req.repair.repair_id} reload={reload} />
+  if (req.status === 'Completed' && req.repair) {
+    return (
+      <>
+        {!req.customer_outcome && <OutcomeVerifyCard repairId={req.repair.repair_id} reload={reload} />}
+        {!req.repair.feedback_rating && <FeedbackForm repairId={req.repair.repair_id} reload={reload} />}
+      </>
+    )
+  }
   return null
 }
 
@@ -179,11 +194,19 @@ function Compare({ req, reload }) {
       <Msg error={act.error} />
       {ranked.length > 0 ? (
         <div className="scroll"><table>
-          <caption className="mu">Ranked by experience with this exact device and fault, success rate, cost and speed</caption>
+          <caption className="mu">Ranked by Bayesian-smoothed experience with this exact device and fault, cost, speed &amp; external verification</caption>
           <thead><tr><th>Repairer</th><th>Similar repairs</th><th>Success rate</th><th>Avg cost</th><th>Avg time</th><th></th></tr></thead>
           <tbody>{ranked.map((r, i) => (
             <tr key={r.repairer_id}>
-              <td><span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b><div className="mu" style={{ marginLeft: '30px' }}>{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div></td>
+              <td>
+                <span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b>
+                <div className="mu" style={{ marginLeft: '30px' }}>{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div>
+                <div className="trust-meta">
+                  <span className={`chip ${r.gstin_verified ? 'ok' : 'warn'}`}>{r.gstin_verified ? 'GSTIN ✓' : 'Unverified KYC'}</span>
+                  {r.google_rating != null && <span>Google {r.google_rating}★ ({r.google_review_count})</span>}
+                  {r.divergence_alert && <span className="chip er">Divergence alert</span>}
+                </div>
+              </td>
               <td>{r.similar_repairs}</td><td><span className="chip ok">{pct(r.success_rate * 100)}</span></td><td>{inr(r.avg_cost)}</td><td>{r.avg_days} days</td>
               <td>{req.selected_repairer_id === r.repairer_id
                 ? <span className="chip dot ok">Chosen</span>
@@ -203,6 +226,32 @@ function Compare({ req, reload }) {
           </table></div>
         </>
       )}
+    </div>
+  )
+}
+
+function OutcomeVerifyCard({ repairId, reload }) {
+  const act = useAction()
+  const [note, setNote] = useState('')
+  const submit = status => act.run(async () => {
+    await api(`/repairs/${repairId}/verify-outcome`, { method: 'POST', body: { status, note } })
+    await reload()
+  })
+  return (
+    <div className="card">
+      <div className="row" style={{ marginBottom: '6px' }}>
+        <h3>Two-key outcome verification</h3>
+        <span className="tag-chip">Customer sign-off · MongoDB</span>
+      </div>
+      <p className="mu">Confirm whether the device works reliably after pickup, or dispute to log an audit warning.</p>
+      <Field label="Verification note (optional)">
+        <input value={note} onChange={e => setNote(e.target.value)} maxLength={500} placeholder="e.g. Display bright and touch responsive after 48h test" />
+      </Field>
+      <Msg error={act.error} />
+      <div className="verify-bar">
+        <button className="btn" type="button" disabled={act.busy} onClick={() => submit('Confirmed')}>Confirm works properly</button>
+        <button className="btn ghost" type="button" disabled={act.busy} onClick={() => submit('Disputed')}>Report issue / Dispute</button>
+      </div>
     </div>
   )
 }

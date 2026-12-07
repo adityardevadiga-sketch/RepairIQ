@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from ..auth import current_user, require
 from ..db import get_db, q
+from .. import mongo
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 Order = Literal["asc", "desc"]
@@ -123,3 +124,47 @@ def my_shop(low_stock_at: int = Query(2, ge=0, le=100), user=Depends(require("re
                                 LEFT JOIN device_models dm ON dm.device_model_id = p.device_model_id
                                WHERE i.repairer_id = %s AND i.quantity <= %s ORDER BY i.quantity, p.part_name LIMIT 10""", (rid, low_stock_at)),
     }
+
+
+@router.get("/trust-audit")
+def trust_audit(user=Depends(current_user), db=Depends(get_db)):
+    """Anti-gaming trust audit merging PostgreSQL behavioral signals with MongoDB web reputation."""
+    rows = q(
+        db,
+        """SELECT t.*, p.avg_rating
+             FROM repairer_trust_audit t
+             JOIN repairer_performance p ON p.repairer_id = t.repairer_id
+            ORDER BY t.repairer_id""",
+    )
+    ext_map = mongo.get_external_signals_map()
+    enriched = []
+    for row in rows:
+        item = dict(row)
+        rid = item["repairer_id"]
+        ext = ext_map.get(rid)
+        n = item["repairs_completed"] or 0
+        alpha = n / (n + 10.0)
+        google_rating = ext.get("google_rating") if ext else None
+        external_prior_pct = round((float(google_rating) / 5.0) * 100.0, 1) if google_rating is not None else 80.0
+        bayes_pct = float(item["bayesian_success_pct"])
+        blended = round((1.0 - alpha) * external_prior_pct + alpha * bayes_pct, 1)
+        avg_rat = float(item["avg_rating"]) if item["avg_rating"] is not None else None
+        divergence = (
+            round(abs(avg_rat - float(google_rating)), 2)
+            if (avg_rat is not None and google_rating is not None)
+            else None
+        )
+        alert = bool(
+            (divergence is not None and divergence >= 0.8)
+            or item["bounce_back_count"] > 0
+            or item["suspicious_repairs"] >= 2
+            or (ext is not None and not ext.get("gstin_verified", True))
+        )
+        item["blended_trust_score"] = blended
+        item["external_prior_pct"] = external_prior_pct
+        item["rating_divergence"] = divergence
+        item["divergence_alert"] = alert
+        item["external_signal"] = ext
+        enriched.append(item)
+    enriched.sort(key=lambda r: (-r["blended_trust_score"], r["repairer_id"]))
+    return enriched

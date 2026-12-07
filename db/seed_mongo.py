@@ -394,6 +394,41 @@ def seed():
                 upsert=True,
             )
 
+        # 4. Seed external web & KYC verification signals keyed by shop_name -> repairer_id
+        ext_catalog = {
+            "FixIt Hub":        (True,  "29AABCF1429M1Z5", 4.6, 418, 4.5, 7, []),
+            "PhoneMedic":       (True,  "29AABCP2910K1Z2", 4.5, 210, 4.4, 5, []),
+            "TechCare Pro":     (True,  "29AABCT8831R1Z9", 4.4, 195, 4.3, 6, []),
+            "LapCare":          (True,  "29AABCL4412P1Z4", 4.4, 162, 4.3, 5, []),
+            "CircuitWorks":     (True,  "29AABCC7721E1Z1", 4.3, 148, 4.2, 4, []),
+            "QuickScreen Lab":  (True,  "29AABCQ5590D1Z8", 4.5, 174, 4.4, 4, []),
+            "ByteFix Studio":   (True,  "29AABCB3190H1Z3", 4.5, 136, 4.4, 4, []),
+            "MobileCraft":      (True,  "29AABCM6204L1Z6", 3.8, 129, 3.9, 3, ["aftermarket_part_complaint"]),
+            "CoreBoard Clinic": (True,  "29AABCC9087N1Z7", 4.7, 264, 4.6, 6, []),
+            "Nova Laptop Care": (False, None,              3.1,  84, 3.2, 2, ["slow_turnaround", "price_mismatch"]),
+        }
+        cur.execute("SELECT repairer_id, shop_name FROM repairers ORDER BY repairer_id")
+        now_utc = datetime.now(timezone.utc)
+        for rp in cur.fetchall():
+            cfg = ext_catalog.get(rp["shop_name"], (True, "29AABCX0000A1Z5", 4.2, 50, 4.1, 2, []))
+            gstin_ok, gstin, g_rat, g_cnt, jd_rat, yrs, flags = cfg
+            mdb.repairer_external_signals.update_one(
+                {"repairer_id": rp["repairer_id"]},
+                {"$set": {
+                    "repairer_id": rp["repairer_id"],
+                    "shop_name": rp["shop_name"],
+                    "gstin_verified": gstin_ok,
+                    "gstin_masked": gstin,
+                    "google_rating": g_rat,
+                    "google_review_count": g_cnt,
+                    "justdial_rating": jd_rat,
+                    "years_online": yrs,
+                    "web_red_flags": flags,
+                    "last_synced_at": now_utc,
+                }},
+                upsert=True,
+            )
+
     pg.close()
     print("MongoDB seed complete:", mongo.mongo_status())
 

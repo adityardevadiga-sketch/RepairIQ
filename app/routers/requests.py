@@ -54,6 +54,7 @@ def full(db, request_id: int, user):
     row["device_specs"] = mongo.get_device_spec(row["device_model_id"])
     row["repair_note"] = mongo.get_repair_note(row["repair"]["repair_id"]) if row["repair"] else None
     row["event_log"] = mongo.get_event_log(request_id)
+    row["customer_outcome"] = mongo.get_customer_outcome(request_id)
     return row
 
 
@@ -91,7 +92,29 @@ def match_repairers(request_id: int, fault_id: int | None = None, user=Depends(r
     insights = mongo.get_diagnostic_insights(req["device_model_id"], target_fault, limit=5)
     common_tags = [t["tag"] for t in insights["top_tags"]]
     common_steps = [s["step"] for s in insights["common_steps"][:3]]
-    return [{**dict(r), "common_tags": common_tags, "common_steps": common_steps} for r in rows]
+    audit_map = {a["repairer_id"]: a for a in q(db, "SELECT * FROM repairer_trust_audit")}
+    ext_map = mongo.get_external_signals_map()
+    out = []
+    for r in rows:
+        item = dict(r)
+        rid = item["repairer_id"]
+        aud = audit_map.get(rid, {})
+        ext = ext_map.get(rid)
+        item["common_tags"] = common_tags
+        item["common_steps"] = common_steps
+        item["trust_status"] = aud.get("trust_status", "Verified")
+        item["bounce_back_count"] = aud.get("bounce_back_count", 0)
+        item["avg_quote_drift_pct"] = aud.get("avg_quote_drift_pct", 0.0)
+        item["gstin_verified"] = ext.get("gstin_verified", True) if ext else True
+        item["google_rating"] = ext.get("google_rating") if ext else None
+        item["google_review_count"] = ext.get("google_review_count", 0) if ext else 0
+        item["divergence_alert"] = bool(
+            aud.get("bounce_back_count", 0) > 0
+            or (ext is not None and not ext.get("gstin_verified", True))
+            or (ext and ext.get("google_rating") is not None and float(ext["google_rating"]) < 3.6)
+        )
+        out.append(item)
+    return out
 
 
 @router.post("/requests/{request_id}/select-repairer")

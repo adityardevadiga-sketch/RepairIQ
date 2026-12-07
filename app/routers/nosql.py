@@ -4,7 +4,7 @@ from pymongo.errors import PyMongoError
 from ..auth import current_user, require
 from ..db import get_db, q
 from .. import mongo
-from ..schemas import RepairNoteCreate
+from ..schemas import OutcomeVerification, RepairNoteCreate
 from .requests import _load
 from .repairs import _own_repair
 
@@ -83,3 +83,25 @@ def diagnostic_tags(
     if not ok:
         raise HTTPException(404, "Unknown device model or fault")
     return mongo.get_diagnostic_insights(device_model_id, fault_id, limit=limit)
+
+
+@router.post("/repairs/{repair_id}/verify-outcome")
+def verify_repair_outcome(
+    repair_id: int,
+    body: OutcomeVerification,
+    user=Depends(require("customer")),
+    db=Depends(get_db),
+):
+    """Two-key customer outcome verification ('Confirmed' or 'Disputed') logged in MongoDB."""
+    rp = _own_repair(db, repair_id, user, "customer")
+    if rp["status"] != "Completed":
+        raise HTTPException(409, "Outcome can only be verified after completion")
+    try:
+        outcome = mongo.record_customer_outcome(rp["request_id"], repair_id, user["id"], body.status, body.note)
+        return {
+            "repair_id": repair_id,
+            "customer_outcome": outcome,
+            "event_log": mongo.get_event_log(rp["request_id"]),
+        }
+    except PyMongoError:
+        raise HTTPException(503, "MongoDB is currently unavailable")
