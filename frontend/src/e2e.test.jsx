@@ -43,10 +43,10 @@ test('a repair goes from request to feedback through both roles', async () => {
   await user.click(screen.getByRole('button', { name: 'Submit request' }))
   await screen.findByText('Choose a repairer', {}, T)
   expect(await screen.findByText(/typical cost is/, {}, T)).toBeInTheDocument()
-  const row = (await screen.findByText(/FixIt Hub/, {}, T)).closest('tr')
+  const row = (await screen.findByText(/iFix India \(Koramangala\)/, {}, T)).closest('tr')
   await user.click(within(row).getByRole('button', { name: 'Select' }))
   await screen.findByText('Chosen', {}, T)
-  await screen.findByText('Repairer: FixIt Hub', {}, T)
+  await screen.findByText('Repairer: iFix India (Koramangala)', {}, T)
   await logOut(user)
 
   // repairer: dashboard, then diagnose

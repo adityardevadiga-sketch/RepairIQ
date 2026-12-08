@@ -105,12 +105,16 @@ def match_repairers(request_id: int, fault_id: int | None = None, user=Depends(r
         item["trust_status"] = aud.get("trust_status", "Verified")
         item["bounce_back_count"] = aud.get("bounce_back_count", 0)
         item["avg_quote_drift_pct"] = aud.get("avg_quote_drift_pct", 0.0)
-        item["gstin_verified"] = ext.get("gstin_verified", True) if ext else True
+        item["osm_verified"] = bool(ext and ext.get("osm_verified")) if ext else False
+        item["osm_url"] = ext.get("osm_url") if ext else None
+        item["osm_website"] = ext.get("osm_website") if ext else None
+        item["google_maps_url"] = ext.get("google_maps_url") if ext else None
         item["google_rating"] = ext.get("google_rating") if ext else None
-        item["google_review_count"] = ext.get("google_review_count", 0) if ext else 0
+        item["google_review_count"] = ext.get("google_review_count") if ext else None
+        item["google_source"] = ext.get("google_source") if ext else None
         item["divergence_alert"] = bool(
             aud.get("bounce_back_count", 0) > 0
-            or (ext is not None and not ext.get("gstin_verified", True))
+            or (ext is not None and not ext.get("osm_verified", False))
             or (ext and ext.get("google_rating") is not None and float(ext["google_rating"]) < 3.6)
         )
         out.append(item)

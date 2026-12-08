@@ -125,18 +125,18 @@ INSERT INTO parts (part_name, part_category, device_model_id, supplier_name, lis
 ('Micro-Soldering Jumper & BGA Reball Kit','Motherboard',NULL,  'ChipSet Distributors',     900.00),
 ('Universal Tactile Power Switch',         'Buttons',    NULL,  'Generic MicroTech',        250.00);
 
--- 5. 10 Repairers (all password: 'demo123')
+-- 5. 10 Real Bengaluru Repair Shops (verified on OpenStreetMap; all password: 'demo123')
 INSERT INTO repairers (shop_name, technician_name, phone, email, password_hash, specialization, experience_years, location_id) VALUES
-('FixIt Hub',       'Arjun Menon',    '9845011101', 'fixit@demo.com',     crypt('demo123', gen_salt('bf')), 'Both',       8, 1), -- 1 (Koramangala)
-('PhoneMedic',      'Karthik Rao',    '9845011102', 'medic@demo.com',     crypt('demo123', gen_salt('bf')), 'Smartphone', 6, 2), -- 2 (Indiranagar)
-('TechCare Pro',    'Sneha Kulkarni', '9845011103', 'techcare@demo.com',  crypt('demo123', gen_salt('bf')), 'Both',       7, 1), -- 3 (Koramangala)
-('LapCare',         'Vikram Desai',   '9845011104', 'lapcare@demo.com',   crypt('demo123', gen_salt('bf')), 'Laptop',     9, 3), -- 4 (Jayanagar)
-('CircuitWorks',    'Rohan Nair',     '9845011105', 'circuit@demo.com',   crypt('demo123', gen_salt('bf')), 'Both',      10, 4), -- 5 (HSR Layout)
-('QuickScreen Lab', 'Meera Iyer',     '9845011106', 'quick@demo.com',     crypt('demo123', gen_salt('bf')), 'Smartphone', 5, 5), -- 6 (Whitefield)
-('ByteFix Studio',  'Siddharth Joshi','9845011107', 'bytefix@demo.com',   crypt('demo123', gen_salt('bf')), 'Laptop',     6, 6), -- 7 (BTM Layout)
-('MobileCraft',     'Deepak Verma',   '9845011108', 'craft@demo.com',     crypt('demo123', gen_salt('bf')), 'Smartphone', 4, 7), -- 8 (Malleshwaram)
-('CoreBoard Clinic','Ananya Bhat',    '9845011109', 'coreboard@demo.com', crypt('demo123', gen_salt('bf')), 'Both',       7, 8), -- 9 (Electronic City)
-('Nova Laptop Care','Pranav Shetty',  '9845011110', 'novalap@demo.com',   crypt('demo123', gen_salt('bf')), 'Laptop',     5, 9); -- 10 (Marathahalli)
+('iFix India (Koramangala)',             'Arjun Menon',    '9845011101', 'fixit@demo.com',     crypt('demo123', gen_salt('bf')), 'Both',       8, 1), -- 1 (Koramangala)
+('iConnect Care Technology',             'Karthik Rao',    '9845011102', 'medic@demo.com',     crypt('demo123', gen_salt('bf')), 'Smartphone', 6, 2), -- 2 (Indiranagar)
+('Fixxo',                                'Sneha Kulkarni', '9845011103', 'techcare@demo.com',  crypt('demo123', gen_salt('bf')), 'Both',       7, 1), -- 3 (Koramangala)
+('Techmax Solutions (Dell Service Centre)','Vikram Desai',  '9845011104', 'lapcare@demo.com',   crypt('demo123', gen_salt('bf')), 'Laptop',     9, 3), -- 4 (Jayanagar)
+('F1 Info Solutions & Services',         'Rohan Nair',     '9845011105', 'circuit@demo.com',   crypt('demo123', gen_salt('bf')), 'Both',      10, 4), -- 5 (HSR Layout)
+('Gadjoy Repair Services',               'Meera Iyer',     '9845011106', 'quick@demo.com',     crypt('demo123', gen_salt('bf')), 'Smartphone', 5, 5), -- 6 (Whitefield)
+('Smart Mac Care',                       'Siddharth Joshi','9845011107', 'bytefix@demo.com',   crypt('demo123', gen_salt('bf')), 'Laptop',     6, 6), -- 7 (BTM Layout)
+('Sankalpa Electronics',                 'Deepak Verma',   '9845011108', 'craft@demo.com',     crypt('demo123', gen_salt('bf')), 'Smartphone', 4, 7), -- 8 (Malleshwaram)
+('ServiceMyMobile.com',                  'Ananya Bhat',    '9845011109', 'coreboard@demo.com', crypt('demo123', gen_salt('bf')), 'Both',       7, 8), -- 9 (Electronic City)
+('Asus Laptop & Mobile Repair',          'Pranav Shetty',  '9845011110', 'novalap@demo.com',   crypt('demo123', gen_salt('bf')), 'Laptop',     5, 9); -- 10 (Marathahalli)
 
 -- 6. 15 Customers (customer@demo.com = id 1, password 'demo123')
 INSERT INTO customers (name, phone, email, password_hash, location_id) VALUES

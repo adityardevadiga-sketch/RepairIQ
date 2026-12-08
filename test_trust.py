@@ -46,29 +46,38 @@ def test_completed_repair_immutability_triggers():
 
 
 def test_bayesian_smoothing_and_enriched_matching():
-    """find_repairers() shrinks small sample sizes via Bayesian prior and returns external verification fields."""
+    """find_repairers() shrinks small sample sizes via Bayesian prior and returns live OpenStreetMap fields."""
     cust = _login("customer", "customer@demo.com")
     rows = client.get("/requests/201/repairers", headers=_auth(cust)).json()
     assert len(rows) >= 2
     by_name = {r["shop_name"]: r for r in rows}
-    quick = by_name["QuickScreen Lab"]
-    assert quick["similar_repairs"] == 1
-    assert 0.80 <= float(quick["success_rate"]) < 0.90  # shrunk from 1.0000 to ~0.8333
-    assert {"trust_status", "bounce_back_count", "avg_quote_drift_pct", "gstin_verified", "google_rating", "divergence_alert"} <= set(quick)
+    gadjoy = by_name["Gadjoy Repair Services"]
+    assert gadjoy["similar_repairs"] == 1
+    assert 0.80 <= float(gadjoy["success_rate"]) < 0.90  # shrunk from 1.0000 to ~0.8333
+    assert {"trust_status", "bounce_back_count", "avg_quote_drift_pct", "osm_verified", "osm_url", "google_maps_url", "divergence_alert"} <= set(gadjoy)
+    assert gadjoy["osm_verified"] is True
+    assert gadjoy["osm_url"].startswith("https://www.openstreetmap.org/node/")
 
 
-def test_trust_audit_endpoint():
-    """GET /analytics/trust-audit merges PostgreSQL repairer_trust_audit with MongoDB external signals."""
+def test_trust_audit_and_live_sync_endpoint():
+    """GET /analytics/trust-audit & POST /analytics/sync-external use real OpenStreetMap data and zero fake ratings."""
     cust = _login("customer", "customer@demo.com")
+    sync_res = client.post("/analytics/sync-external", headers=_auth(cust))
+    assert sync_res.status_code == 200
+    sync_body = sync_res.json()
+    assert sync_body["synced"] == 10 and sync_body["osm_verified"] == 10
+
     rows = client.get("/analytics/trust-audit", headers=_auth(cust)).json()
     assert len(rows) == 10
     scores = [r["blended_trust_score"] for r in rows]
     assert scores == sorted(scores, reverse=True)
     by_name = {r["shop_name"]: r for r in rows}
-    assert by_name["FixIt Hub"]["external_signal"]["gstin_verified"] is True
-    nova = by_name["Nova Laptop Care"]
-    assert nova["external_signal"]["gstin_verified"] is False
-    assert nova["divergence_alert"] is True
+    ifix = by_name["iFix India (Koramangala)"]
+    assert ifix["external_signal"]["osm_verified"] is True
+    assert ifix["external_signal"]["osm_website"] == "https://www.ifixindia.in/"
+    assert ifix["external_signal"]["google_source"] in ("api_key_not_configured", "google_places_api_live")
+    if ifix["external_signal"]["google_source"] == "api_key_not_configured":
+        assert ifix["external_signal"]["google_rating"] is None
 
 
 def test_two_key_customer_outcome_verification():

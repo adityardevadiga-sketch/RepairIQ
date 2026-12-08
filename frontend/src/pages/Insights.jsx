@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { Field, FaultOptions, Loading, ModelOptions, Msg, inr, pct, useCatalog, useLoad } from '../ui'
+import { Field, FaultOptions, Loading, ModelOptions, Msg, inr, pct, useAction, useCatalog, useLoad } from '../ui'
 
 export default function Insights({ role }) {
   const { data: cat, error } = useCatalog()
@@ -74,27 +74,40 @@ function Ranking() {
 }
 
 function TrustAudit() {
-  const { data, error } = useLoad(() => api('/analytics/trust-audit'), [])
+  const { data, error, reload } = useLoad(() => api('/analytics/trust-audit'), [])
+  const act = useAction()
+  const [syncMsg, setSyncMsg] = useState('')
+  const syncNow = () => act.run(async () => {
+    const res = await api('/analytics/sync-external', { method: 'POST' })
+    setSyncMsg(`Synced ${res.osm_verified}/${res.synced} shops live from OpenStreetMap${res.google_live ? ` + ${res.google_live} Google Places` : ''}`)
+    await reload()
+  })
   return (
     <div className="card scroll">
       <div className="row" style={{ marginBottom: '10px' }}>
         <div>
-          <h3>Anti-gaming trust &amp; external web audit</h3>
-          <p className="mu">Combines Bayesian smoothing, 90-day serial bounce-backs, quote drift, and MongoDB Google/GSTIN signals.</p>
+          <h3>Anti-gaming trust &amp; live OpenStreetMap verification</h3>
+          <p className="mu">PostgreSQL Bayesian smoothing, 90-day serial bounce-backs &amp; quote drift, paired with live OpenStreetMap directory data.</p>
         </div>
-        <span className="tag-chip">SQL View + MongoDB · repairer_external_signals</span>
+        <div className="row" style={{ gap: '8px' }}>
+          <span className="tag-chip">Live OSM + MongoDB</span>
+          <button className="btn small ghost" type="button" disabled={act.busy} onClick={syncNow}>
+            {act.busy ? 'Syncing…' : 'Sync live web data'}
+          </button>
+        </div>
       </div>
-      <Msg error={error} />
+      {syncMsg && <p className="estimate-banner">{syncMsg}</p>}
+      <Msg error={error || act.error} />
       {!data ? <Loading /> : (
         <table>
           <thead>
             <tr>
-              <th>Shop &amp; KYC</th>
+              <th>Shop &amp; OpenStreetMap</th>
               <th>Bayesian success</th>
               <th>Bounce-backs</th>
               <th>Quote drift</th>
-              <th>Google web</th>
-              <th>Blended trust</th>
+              <th>Google Maps</th>
+              <th>Trust score</th>
               <th>Audit status</th>
             </tr>
           </thead>
@@ -102,7 +115,6 @@ function TrustAudit() {
             const ext = r.external_signal
             const gRat = ext?.google_rating
             const gCnt = ext?.google_review_count
-            const flags = ext?.web_red_flags || []
             const statusClass = r.divergence_alert || r.trust_status === 'Flagged'
               ? 'er'
               : (r.trust_status === 'Watch' ? 'warn' : 'ok')
@@ -112,21 +124,22 @@ function TrustAudit() {
                 <td>
                   <b>{r.shop_name}</b>
                   <div className="tag-list" style={{ margin: '4px 0 0' }}>
-                    <span className={`chip ${ext?.gstin_verified ? 'ok' : 'warn'}`}>
-                      {ext?.gstin_verified ? 'GSTIN verified' : 'GSTIN unverified'}
+                    <span className={`chip ${ext?.osm_verified ? 'ok' : 'warn'}`}>
+                      {ext?.osm_verified ? 'OSM Verified ✓' : 'Unverified on OSM'}
                     </span>
+                    {ext?.osm_url && <a className="tag-chip" href={ext.osm_url} target="_blank" rel="noreferrer">OSM Map ↗</a>}
+                    {ext?.osm_website && <a className="tag-chip" href={ext.osm_website} target="_blank" rel="noreferrer">Site ↗</a>}
                   </div>
                 </td>
                 <td><span className="chip ok">{pct(r.bayesian_success_pct)}</span></td>
                 <td>{r.bounce_back_count > 0 ? <span className="chip er">{r.bounce_back_count}</span> : '0'}</td>
                 <td className="mono">{Number(r.avg_quote_drift_pct) >= 0 ? `+${r.avg_quote_drift_pct}%` : `${r.avg_quote_drift_pct}%`}</td>
                 <td>
-                  {gRat != null ? <><b>{gRat}★</b> <span className="mu">({gCnt})</span></> : '–'}
-                  {flags.length > 0 && (
-                    <div className="tag-list" style={{ margin: '4px 0 0' }}>
-                      {flags.map(f => <span className="tag-chip" key={f}>{f.replace(/_/g, ' ')}</span>)}
-                    </div>
-                  )}
+                  {gRat != null
+                    ? <><b>{gRat}★</b> <span className="mu">({gCnt})</span></>
+                    : ext?.google_maps_url
+                      ? <a className="tag-chip" href={ext.google_maps_url} target="_blank" rel="noreferrer">View on Google Maps ↗</a>
+                      : '–'}
                 </td>
                 <td><b>{pct(r.blended_trust_score)}</b></td>
                 <td><span className={`chip dot ${statusClass}`}>{statusLabel}</span></td>

@@ -54,7 +54,7 @@ def test_repairer_profile_matches_sql(H):
     p = client.get("/analytics/repairers/1", headers=H["cust"]).json()
     completed = sql("SELECT count(*) FROM repair_facts WHERE repairer_id = 1")[0][0]
     ratings = sql("SELECT count(*) FROM feedback f JOIN repair_facts r ON r.repair_id = f.repair_id WHERE r.repairer_id = 1")[0][0]
-    assert p["shop_name"] == "FixIt Hub" and p["repairs_completed"] == completed
+    assert p["shop_name"] == "iFix India (Koramangala)" and p["repairs_completed"] == completed
     assert sum(c["repairs"] for c in p["by_fault_category"]) == completed
     assert sum(r["n"] for r in p["rating_distribution"]) == ratings
     assert client.get("/analytics/repairers/999", headers=H["cust"]).status_code == 404
@@ -104,7 +104,7 @@ def test_spare_parts_and_my_shop(H):
 
     shop = client.get("/analytics/my-shop", headers=H["fix"]).json()
     completed = sql("SELECT count(*), sum(total_cost) FROM repair_facts WHERE repairer_id = 1")[0]
-    assert shop["shop"]["shop_name"] == "FixIt Hub" and shop["shop"]["repairs_completed"] == completed[0]
+    assert shop["shop"]["shop_name"] == "iFix India (Koramangala)" and shop["shop"]["repairs_completed"] == completed[0]
     assert round(float(shop["revenue_collected"]) + float(shop["payment_outstanding"]), 2) == float(completed[1])
     assert set(shop["pipeline"]) == {"Repairer Selected", "Diagnosed", "Approved", "Rejected", "Completed"}
     assert len(shop["monthly"]) <= 12 and sum(m["repairs"] for m in shop["monthly"]) <= completed[0]

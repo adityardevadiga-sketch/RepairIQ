@@ -59,7 +59,7 @@ def test_login_roles_and_errors():
     c = login("customer", "customer@demo.com")
     assert c.status_code == 200 and c.json()["user"]["role"] == "customer"
     r = login("repairer", "fixit@demo.com")
-    assert r.status_code == 200 and r.json()["user"]["name"] == "FixIt Hub"
+    assert r.status_code == 200 and r.json()["user"]["name"] == "iFix India (Koramangala)"
     assert login("customer", "customer@demo.com", "wrong").status_code == 401
     assert login("repairer", "customer@demo.com").status_code == 401          # right email, wrong role
     assert client.get("/auth/me").status_code == 401
@@ -109,7 +109,7 @@ def test_request_flow():
     assert client.post(f"/requests/{rid}/select-repairer", json={"repairer_id": 4}, headers=auth(cust)).status_code == 400
     assert client.post(f"/requests/{rid}/select-repairer", json={"repairer_id": 999}, headers=auth(cust)).status_code == 404
     chosen = client.post(f"/requests/{rid}/select-repairer", json={"repairer_id": 1}, headers=auth(cust))
-    assert chosen.status_code == 200 and chosen.json()["status"] == "Repairer Selected" and chosen.json()["selected_shop"] == "FixIt Hub"
+    assert chosen.status_code == 200 and chosen.json()["status"] == "Repairer Selected" and chosen.json()["selected_shop"] == "iFix India (Koramangala)"
 
     assert client.get(f"/requests/{rid}", headers=auth(fix)).status_code == 200              # now visible to the shop
     assert rid in [r["request_id"] for r in client.get("/requests", headers=auth(fix)).json()]
