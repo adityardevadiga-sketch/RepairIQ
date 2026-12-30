@@ -37,12 +37,14 @@ def test_access_rules(H):
 
 def test_repairer_ranking_filters_and_sorting(H):
     rows = client.get("/analytics/repairers", headers=H["cust"]).json()
-    assert len(rows) == 10
+    assert len(rows) == sql("SELECT count(*) FROM repairers")[0][0]        # every registered shop, however many there are
     counts = [r["repairs_completed"] for r in rows]
     assert counts == sorted(counts, reverse=True)
     cheap = client.get("/analytics/repairers", params={"sort": "avg_total_cost", "order": "asc"}, headers=H["cust"]).json()
-    costs = [float(r["avg_total_cost"]) for r in cheap]
+    raw_costs = [r["avg_total_cost"] for r in cheap]
+    costs = [float(c) for c in raw_costs if c is not None]
     assert costs == sorted(costs)
+    assert raw_costs[len(costs):] == [None] * (len(raw_costs) - len(costs))   # shops without repairs come last
     area = client.get("/analytics/repairers", params={"area": "koramangala"}, headers=H["cust"]).json()
     assert area and all(r["area"] == "Koramangala" for r in area)
     busy = client.get("/analytics/repairers", params={"min_repairs": 50}, headers=H["cust"]).json()

@@ -1,4 +1,6 @@
 -- RepairIQ Seed Data
+-- The 10 shops and their locations are real (OpenStreetMap). Technicians, customers, prices and the whole
+-- repair history are DEMO DATA generated for this project and say nothing about the real businesses.
 -- Matches all API, analytics, and E2E test expectations.
 
 BEGIN;
@@ -190,20 +192,25 @@ DECLARE
     v_repair_id  INT;
     v_part_id    INT;
     v_part_price NUMERIC(10, 2);
-    -- Weighted repairer assignment list (total 200 items, FixIt Hub gets 60+, every shop gets >= 10)
+    v_part_cat   VARCHAR(50);
+    v_fault_cat  VARCHAR(50);
+    v_fault_name VARCHAR(100);
+    v_fault_desc TEXT;
+    v_device     VARCHAR(140);
+    -- Weighted repairer assignment list (total 200 items, shop 1 gets 60+, every shop gets >= 10)
     v_rep_pool   INT[] := ARRAY[
         1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,
         1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1, -- 60 for FixIt Hub (id 1)
-        2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,     -- 18 for PhoneMedic (id 2)
-        3,3,3,3,3,3,3,3,3,3, 3,3,3,3,3,3,3,3,     -- 18 for TechCare Pro (id 3)
-        4,4,4,4,4,4,4,4,4,4, 4,4,4,4,4,4,         -- 16 for LapCare (id 4)
-        5,5,5,5,5,5,5,5,5,5, 5,5,5,5,5,5,         -- 16 for CircuitWorks (id 5)
-        6,6,6,6,6,6,6,6,6,6, 6,6,6,6,             -- 14 for QuickScreen Lab (id 6)
-        7,7,7,7,7,7,7,7,7,7, 7,7,7,7,             -- 14 for ByteFix Studio (id 7)
-        8,8,8,8,8,8,8,8,8,8, 8,8,8,8,             -- 14 for MobileCraft (id 8)
-        9,9,9,9,9,9,9,9,9,9, 9,9,9,9, 9,          -- 15 for CoreBoard Clinic (id 9)
-        10,10,10,10,10,10,10,10,10,10, 10,10,10,10,10 -- 15 for Nova Laptop Care (id 10)
+        1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1, -- 60 for shop 1
+        2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,     -- 18 for shop 2
+        3,3,3,3,3,3,3,3,3,3, 3,3,3,3,3,3,3,3,     -- 18 for shop 3
+        4,4,4,4,4,4,4,4,4,4, 4,4,4,4,4,4,         -- 16 for shop 4
+        5,5,5,5,5,5,5,5,5,5, 5,5,5,5,5,5,         -- 16 for shop 5
+        6,6,6,6,6,6,6,6,6,6, 6,6,6,6,             -- 14 for shop 6
+        7,7,7,7,7,7,7,7,7,7, 7,7,7,7,             -- 14 for shop 7
+        8,8,8,8,8,8,8,8,8,8, 8,8,8,8,             -- 14 for shop 8
+        9,9,9,9,9,9,9,9,9,9, 9,9,9,9, 9,          -- 15 for shop 9
+        10,10,10,10,10,10,10,10,10,10, 10,10,10,10,10 -- 15 for shop 10
     ];
     v_phone_faults INT[] := ARRAY[5,5,5,1,1,3,4,6,7,9,11,13,15,17,2,8,10];
     v_lap_faults   INT[] := ARRAY[1,5,14,14,4,6,15,16,18,18,17,3,11,12];
@@ -244,11 +251,11 @@ BEGIN
         END IF;
 
         -- Dates spread across the past ~10 months
-        v_req_date   := CURRENT_DATE - (((210 - v_idx) * 3) % 300 + 2);
+        v_req_date   := CURRENT_DATE - ((v_idx * 37) % 290 + 9);   -- every repair and its feedback ends in the past
         v_start_date := v_req_date + 1;
         v_comp_date  := v_start_date + (v_idx % 5) + 1;
 
-        v_labour := 450 + ((v_idx * 75) % 900);
+        v_labour := 550 + ((v_idx * 75) % 900);
         v_result := CASE
             WHEN (v_idx % 17) = 0 THEN 'Failed'
             WHEN (v_idx % 9)  = 0 THEN 'Partially Successful'
@@ -256,16 +263,33 @@ BEGIN
         END;
         v_pay := CASE WHEN (v_idx % 12) = 0 THEN 'Pending' ELSE 'Paid' END;
 
-        -- Pick a compatible part for this device model
+        -- Pick the part this fault actually needs. The model's own part wins over a universal one;
+        -- if neither exists (e.g. a firmware reflash) the job is labour only.
+        SELECT fault_category, fault_name, description INTO v_fault_cat, v_fault_name, v_fault_desc
+          FROM faults WHERE fault_id = v_fault_id;
+        SELECT brand || ' ' || model_name INTO v_device FROM device_models WHERE device_model_id = v_model_id;
+        v_part_id := NULL;
+        v_part_price := 0;
         SELECT part_id, list_price INTO v_part_id, v_part_price
           FROM parts
-         WHERE device_model_id = v_model_id
-            OR device_model_id IS NULL
-         ORDER BY (CASE WHEN device_model_id = v_model_id THEN 0 ELSE 1 END),
-                  ((part_id + v_idx) % 7)
+         WHERE (device_model_id = v_model_id OR device_model_id IS NULL)
+           AND CASE v_fault_name
+                 WHEN 'Liquid damage'        THEN part_name LIKE 'Ultrasonic PCB%'
+                 WHEN 'No power / dead board' THEN part_name LIKE 'SMD Power Management%'
+                 WHEN 'Boot loop / OS crash' THEN FALSE
+                 WHEN 'Thermal throttling'   THEN part_name LIKE 'Thermal Paste%' OR part_name LIKE '%Fan%'
+                 WHEN 'Power button stuck'   THEN part_name LIKE '%Power Button%' OR part_name LIKE '%Power Switch'
+                 WHEN 'Keyboard key failure' THEN part_name LIKE '%Keyboard%'
+                 WHEN 'Earpiece no sound'    THEN part_name LIKE '%Earpiece%' OR part_name LIKE '%Micro-Speaker%'
+                 WHEN 'Distorted speaker audio' THEN part_name LIKE '%Loudspeaker%' OR part_name LIKE '%Micro-Speaker%'
+                 ELSE part_category = v_fault_cat
+               END
+         ORDER BY device_model_id NULLS LAST, part_id
          LIMIT 1;
+        v_part_price := COALESCE(v_part_price, 0);
 
-        v_est := v_labour + v_part_price;
+        -- Estimates land within a few percent of the final bill, as they do in a real shop
+        v_est := ROUND((v_labour + v_part_price) * (1 + ((v_idx % 7) - 3) * 0.015), -1);
 
         INSERT INTO repair_requests (
             customer_id, device_model_id, reported_fault_id, preferred_location_id,
@@ -273,7 +297,7 @@ BEGIN
         ) VALUES (
             v_cust_id, v_model_id, v_fault_id, v_loc_id,
             v_rep_id, 'HIST-' || lpad(v_idx::text, 4, '0'),
-            'Historical service record #' || v_idx || ' reported by customer.',
+            v_device || ': ' || v_fault_desc || '.',
             v_req_date, 'Repairer Selected'
         ) RETURNING request_id INTO v_req_id;
 
@@ -281,7 +305,7 @@ BEGIN
             request_id, diagnosed_fault_id, estimated_cost, findings, diagnosis_date, customer_decision
         ) VALUES (
             v_req_id, v_fault_id, v_est,
-            'Diagnostic inspection confirmed fault #' || v_fault_id || ' on model #' || v_model_id || '.',
+            'Inspection confirmed: ' || lower(v_fault_name) || ' on ' || v_device || '.',
             v_req_date + 1, 'Pending'
         ) RETURNING diagnosis_id INTO v_diag_id;
 
@@ -291,8 +315,10 @@ BEGIN
         VALUES (v_diag_id, 'In Progress', v_start_date, v_labour)
         RETURNING repair_id INTO v_repair_id;
 
-        INSERT INTO repair_parts (repair_id, part_id, quantity, unit_cost_at_repair)
-        VALUES (v_repair_id, v_part_id, 1, v_part_price);
+        IF v_part_id IS NOT NULL THEN
+            INSERT INTO repair_parts (repair_id, part_id, quantity, unit_cost_at_repair)
+            VALUES (v_repair_id, v_part_id, 1, v_part_price);
+        END IF;
 
         UPDATE repairs
            SET status = 'Completed',
@@ -319,7 +345,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- 9. Add a couple of active (non-completed) requests for demo customer & FixIt Hub
+-- 9. Add a couple of active (non-completed) requests for demo customer & shop 1
 INSERT INTO repair_requests (
     customer_id, device_model_id, reported_fault_id, preferred_location_id,
     selected_repairer_id, device_serial_no, problem_description, request_date, status
@@ -327,7 +353,7 @@ INSERT INTO repair_requests (
 (1, 2, 1, 1, 1, 'DEMO-IP13-01', 'Battery drains from 80% to 15% in two hours.', CURRENT_DATE - 1, 'Repairer Selected');
 
 -- 10. Reset realistic inventory quantities for all repairers
---     Keep FixIt Hub (id 1) well-stocked (>= 5) for Galaxy S23 & universal parts, plus 2 low-stock parts (qty = 2)
+--     Keep shop 1 well-stocked (>= 5) for Galaxy S23 & universal parts, plus 2 low-stock parts (qty = 2)
 DELETE FROM inventory;
 
 INSERT INTO inventory (repairer_id, part_id, quantity)

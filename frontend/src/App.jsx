@@ -7,10 +7,11 @@ import RequestView from './pages/RequestView'
 import Dashboard from './pages/Dashboard'
 import Inventory from './pages/Inventory'
 import Insights from './pages/Insights'
+import Shops from './pages/Shops'
 
 const PAGES = {
-  customer: [['new', 'New request'], ['requests', 'My requests'], ['insights', 'Insights']],
-  repairer: [['dashboard', 'Dashboard'], ['requests', 'Requests'], ['inventory', 'Inventory'], ['insights', 'Insights']],
+  customer: [['new', 'New request'], ['requests', 'My requests'], ['shops', 'Shops'], ['insights', 'Insights']],
+  repairer: [['dashboard', 'Dashboard'], ['requests', 'Requests'], ['inventory', 'Inventory'], ['shops', 'Shops'], ['insights', 'Insights']],
 }
 
 function BrandMark() {
@@ -46,7 +47,7 @@ export default function App() {
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand"><BrandMark /><span>RepairIQ</span></div>
+          <div className="brand"><BrandMark /><span>Repair<b>IQ</b></span></div>
           <nav aria-label="Primary navigation">
             {pages.map(([k, label]) => (
               <button key={k} className={page === k ? 'on' : ''} onClick={() => go(k)}>{label}</button>
@@ -55,7 +56,7 @@ export default function App() {
           <div className="who">
             <span className="user-pill">
               <span className="avatar" aria-hidden="true">{initial}</span>
-              <span>{name} · {role}</span>
+              <span>{name}</span>
             </span>
             <button className="btn small ghost" onClick={() => { saveSession(null); setSession(null) }}>Log out</button>
           </div>
@@ -69,8 +70,10 @@ export default function App() {
             : <RequestList role={role} onOpen={id => go('requests', id)} />)}
           {page === 'dashboard' && <Dashboard />}
           {page === 'inventory' && <Inventory />}
+          {page === 'shops' && <Shops />}
           {page === 'insights' && <Insights role={role} />}
         </main>
+        <p className="demo-note">The ten listed shops and their locations are real. Technicians, prices and all repair history are demo data made for this project, not records of these businesses.</p>
       </div>
     </>
   )

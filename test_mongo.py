@@ -29,6 +29,7 @@ def require_mongo_and_cleanup():
     # Cleanup test rows in PostgreSQL and MongoDB
     conn = _get_pool().getconn()
     with conn.cursor() as cur:
+        cur.execute("SET LOCAL repairiq.maintenance = 'on'")
         cur.execute("CREATE TEMP TABLE mt AS SELECT request_id FROM repair_requests WHERE device_serial_no LIKE 'SN-MONGO-%'")
         cur.execute("CREATE TEMP TABLE mtr AS SELECT r.repair_id FROM repairs r JOIN diagnoses d ON d.diagnosis_id = r.diagnosis_id WHERE d.request_id IN (SELECT request_id FROM mt)")
         cur.execute("SELECT request_id FROM mt")

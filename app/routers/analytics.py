@@ -7,6 +7,7 @@ from .. import external_sync, mongo
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 Order = Literal["asc", "desc"]
+MIN_GOOGLE_REVIEWS = 30
 
 
 @router.get("/repairers")
@@ -111,10 +112,12 @@ def my_shop(low_stock_at: int = Query(2, ge=0, le=100), user=Depends(require("re
     return {
         "shop": perf, **money,
         "pipeline": {s: pipeline.get(s, 0) for s in ("Repairer Selected", "Diagnosed", "Approved", "Rejected", "Completed")},
-        "monthly": q(db, """SELECT to_char(m, 'YYYY-MM') AS month, repairs, revenue FROM (
-                                SELECT date_trunc('month', f.completion_date) AS m, COUNT(*) AS repairs, SUM(f.total_cost) AS revenue
-                                  FROM repair_facts f WHERE f.repairer_id = %s GROUP BY 1 ORDER BY 1 DESC LIMIT 12) x
-                            ORDER BY m""", (rid,)),
+        "monthly": q(db, """WITH done AS (SELECT date_trunc('month', completion_date) AS m, total_cost FROM repair_facts WHERE repairer_id = %s),
+                                 months AS (SELECT generate_series(GREATEST(min(m), date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'),
+                                                                   date_trunc('month', CURRENT_DATE), INTERVAL '1 month') AS m FROM done)
+                            SELECT to_char(months.m, 'YYYY-MM') AS month, COUNT(done.m) AS repairs, COALESCE(SUM(done.total_cost), 0) AS revenue
+                              FROM months LEFT JOIN done ON done.m = months.m
+                             GROUP BY months.m ORDER BY months.m""", (rid,)),
         "top_faults": q(db, """SELECT ft.fault_name, COUNT(*) AS repairs, ROUND(AVG(f.success_score) * 100, 1) AS success_rate_pct,
                                       ROUND(AVG(f.total_cost), 2) AS avg_cost
                                  FROM repair_facts f JOIN faults ft ON ft.fault_id = f.fault_id WHERE f.repairer_id = %s
@@ -151,9 +154,12 @@ def trust_audit(user=Depends(current_user), db=Depends(get_db)):
         n = item["repairs_completed"] or 0
         alpha = n / (n + 10.0)
         google_rating = ext.get("google_rating") if ext else None
-        has_live_google = bool(ext and ext.get("google_source") == "google_places_api_live" and google_rating is not None)
+        has_google = bool(ext and ext.get("google_source") in ("google_places_api_live", "google_maps_manual") and google_rating is not None)
+        # a handful of reviews is too little evidence to judge or flag a shop
+        if has_google and (ext.get("google_review_count") or 0) < MIN_GOOGLE_REVIEWS:
+            has_google = False
         bayes_pct = float(item["bayesian_success_pct"])
-        if has_live_google:
+        if has_google:
             external_prior_pct = round((float(google_rating) / 5.0) * 100.0, 1)
             blended = round((1.0 - alpha) * external_prior_pct + alpha * bayes_pct, 1)
         else:
@@ -162,7 +168,7 @@ def trust_audit(user=Depends(current_user), db=Depends(get_db)):
         avg_rat = float(item["avg_rating"]) if item["avg_rating"] is not None else None
         divergence = (
             round(abs(avg_rat - float(google_rating)), 2)
-            if (has_live_google and avg_rat is not None)
+            if (has_google and avg_rat is not None)
             else None
         )
         osm_verified = bool(ext and ext.get("osm_verified"))
@@ -171,7 +177,7 @@ def trust_audit(user=Depends(current_user), db=Depends(get_db)):
             or item["bounce_back_count"] > 0
             or item["suspicious_repairs"] >= 2
             or float(item["avg_quote_drift_pct"] or 0) > 15.0
-            or (ext is not None and not osm_verified)
+            or bool(ext and ext.get("osm_node_id") and not osm_verified)   # a mapped shop vanished from OSM
         )
         item["blended_trust_score"] = blended
         item["external_prior_pct"] = external_prior_pct

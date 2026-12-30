@@ -2,6 +2,7 @@
 -- Deleting repair_parts makes the database trigger return the used parts to the shop's stock.
 -- Run:  psql -d repairiq -f cleanup_test_data.sql
 BEGIN;
+SET LOCAL repairiq.maintenance = 'on';   -- lets this script remove parts of completed test repairs
 CREATE TEMP TABLE t AS
     SELECT request_id FROM repair_requests WHERE device_serial_no LIKE 'SN-TEST-%' OR device_serial_no = 'SN-UI-TEST';
 CREATE TEMP TABLE tr AS

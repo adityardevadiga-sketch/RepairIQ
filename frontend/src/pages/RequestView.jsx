@@ -119,9 +119,9 @@ function Summary({ req, role }) {
             <span className="tag-chip">MongoDB · repair_event_log</span>
           </div>
           <div className="scroll"><table>
-            <thead><tr><th>Stage</th><th>Actor</th><th>Timestamp</th></tr></thead>
+            <thead><tr><th>Stage</th><th>By</th><th>When</th></tr></thead>
             <tbody>{req.event_log.map((ev, i) => (
-              <tr key={i}><td><Status s={ev.stage} /></td><td className="mono">{ev.actor}</td><td className="mono">{(ev.at || '').replace('T', ' ').slice(0, 19)}</td></tr>
+              <tr key={i}><td><Status s={ev.stage} /></td><td style={{ textTransform: 'capitalize' }}>{(ev.actor || '').split(':')[0]}</td><td className="mono">{ev.at ? new Date(ev.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }) : ''}</td></tr>
             ))}</tbody>
           </table></div>
         </div>
@@ -194,22 +194,23 @@ function Compare({ req, reload }) {
       <Msg error={act.error} />
       {ranked.length > 0 ? (
         <div className="scroll"><table>
-          <caption className="mu">Ranked by Bayesian-smoothed experience with this exact device and fault, cost, speed &amp; external verification</caption>
-          <thead><tr><th>Repairer</th><th>Similar repairs</th><th>Success rate</th><th>Avg cost</th><th>Avg time</th><th></th></tr></thead>
+          <caption className="mu">Match score out of 100: success rate 45, similar repairs 25, cost 15, speed 10, nearby 5. Shops with few repairs are pulled towards an 80% success rate.</caption>
+          <thead><tr><th>Repairer</th><th>Match score</th><th>Similar repairs</th><th>Success rate</th><th>Avg cost</th><th>Avg time</th><th></th></tr></thead>
           <tbody>{ranked.map((r, i) => (
             <tr key={r.repairer_id}>
               <td>
                 <span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b>
-                <div className="mu" style={{ marginLeft: '30px' }}>{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div>
+                <div className="mu" style={{ marginLeft: '40px' }}>{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div>
                 <div className="trust-meta">
-                  <span className={`chip ${r.osm_verified ? 'ok' : 'warn'}`}>{r.osm_verified ? 'OSM Verified ✓' : 'Unverified on OSM'}</span>
-                  {r.osm_url && <a href={r.osm_url} target="_blank" rel="noreferrer">OpenStreetMap ↗</a>}
-                  {r.google_maps_url && <a href={r.google_maps_url} target="_blank" rel="noreferrer">Google Maps ↗</a>}
-                  {r.google_rating != null && <span>{r.google_rating}★ ({r.google_review_count})</span>}
-                  {r.divergence_alert && <span className="chip er">Divergence alert</span>}
+                  <span className={`chip ${r.osm_verified ? 'ok' : 'warn'}`}>{r.osm_verified ? 'On OpenStreetMap' : 'Exact location not confirmed'}</span>
+                  {r.osm_url && <a href={r.osm_url} target="_blank" rel="noreferrer">Map</a>}
+                  {r.google_maps_url && <a href={r.google_maps_url} target="_blank" rel="noreferrer">Google Maps</a>}
+                  {r.google_rating != null && <span><span className="stars">★</span> {r.google_rating} on Google{r.google_review_count != null ? ` (${r.google_review_count})` : ''}</span>}
+                  {r.divergence_alert && <span className="chip er">Needs a closer look</span>}
                 </div>
               </td>
-              <td>{r.similar_repairs}</td><td><span className="chip ok">{pct(r.success_rate * 100)}</span></td><td>{inr(r.avg_cost)}</td><td>{r.avg_days} days</td>
+              <td><div className="score"><b>{Math.round(r.score)}</b><i style={{ '--v': `${r.score}%` }} /></div></td>
+              <td>{r.similar_repairs}</td><td><span className="chip ok">{pct(r.success_rate * 100)}</span></td><td>{inr(r.avg_cost)}</td><td>{Number(r.avg_days)} {Number(r.avg_days) === 1 ? 'day' : 'days'}</td>
               <td>{req.selected_repairer_id === r.repairer_id
                 ? <span className="chip dot ok">Chosen</span>
                 : <button className="btn small" disabled={act.busy} onClick={() => pick(r.repairer_id)}>Select</button>}</td>
@@ -242,7 +243,7 @@ function OutcomeVerifyCard({ repairId, reload }) {
   return (
     <div className="card">
       <div className="row" style={{ marginBottom: '6px' }}>
-        <h3>Two-key outcome verification</h3>
+        <h3>Did the repair work?</h3>
         <span className="tag-chip">Customer sign-off · MongoDB</span>
       </div>
       <p className="mu">Confirm whether the device works reliably after pickup, or dispute to log an audit warning.</p>
@@ -286,8 +287,19 @@ function RepairerActions({ req, reload }) {
   if (req.status === 'Diagnosed') return <p className="card mu">Waiting for the customer to approve or reject the estimate.</p>
   if (req.status === 'Approved' && !req.repair) return <StartRepair diagnosisId={approved.diagnosis_id} reload={reload} />
   if (req.repair?.status === 'In Progress') return <><Parts req={req} reload={reload} /><RepairNoteForm req={req} reload={reload} /><CompleteForm req={req} reload={reload} /></>
-  if (req.repair?.status === 'Completed') return <RepairNoteForm req={req} reload={reload} />
+  if (req.repair?.status === 'Completed') return <>{req.repair.payment_status === 'Pending' && <MarkPaid repair={req.repair} reload={reload} />}<RepairNoteForm req={req} reload={reload} /></>
   return null
+}
+
+function MarkPaid({ repair, reload }) {
+  const act = useAction()
+  const pay = () => act.run(async () => { await api(`/repairs/${repair.repair_id}/mark-paid`, { method: 'POST' }); await reload() })
+  return (
+    <div className="card row">
+      <div><h3>Payment of {inr(repair.total_cost)} is pending</h3><p className="mu">Record it once the customer has paid. This cannot be undone.</p><Msg error={act.error} /></div>
+      <button className="btn" disabled={act.busy} onClick={pay}>Mark as paid</button>
+    </div>
+  )
 }
 
 function RepairNoteForm({ req, reload }) {

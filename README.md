@@ -2,17 +2,20 @@
 
 Prerequisites: the `repairiq` PostgreSQL database is created and loaded, MongoDB 6.0+ is running on `localhost:27017`, Python 3.11+.
 
-## Run (Windows)
+## First-time setup (Windows)
 
-```
-cd repairiq-backend\api
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
-copy _.env.example .env          (set PostgreSQL DATABASE_URL and MONGO_URL)
-python db/seed_mongo.py          (populates MongoDB device_specs, repair_notes & repair_event_log)
-uvicorn app.main:app --reload
-```
+1. Start PostgreSQL and MongoDB (`db\start_mongo.bat`), and stay online.
+2. Run `setup_v2.bat`. It reads the old project's `.env` (`D:\RepairIQ\.env` by default, or pass another path), creates the
+   separate databases `repairiq_v2` in PostgreSQL and MongoDB, and copies accounts you added yourself. The old database is only read.
+3. Run `start_all.bat` and open http://localhost:5173
+
+**Demo data:** the ten shops and their locations are real (OpenStreetMap). Technicians, customers, prices and the whole repair
+history are generated for this project and are not records of those businesses.
+
+**Google ratings:** type the rating, review count and date (YYYY-MM-DD) from Google Maps into `db/google_ratings.csv`, save it as CSV,
+then press *Sync locations and ratings* on the Insights page. Empty rows show "No Google rating added".
+
+**Check the data:** `venv\Scripts\python db\verify_consistency.py` compares PostgreSQL with MongoDB and changes nothing.
 
 Open http://localhost:8000/docs to try every endpoint. To call protected endpoints: use `POST /auth/login`, copy the `token`, press the **Authorize** button at the top and paste it.
 
@@ -34,6 +37,7 @@ Demo logins (password `demo123`): customer `customer@demo.com`, repairer `fixit@
 | `POST /diagnoses/{id}/start-repair` | repairer | start the repair (only for an approved diagnosis) |
 | `POST /repairs/{id}/parts`, `DELETE /repairs/{id}/parts/{part_id}` | repairer | add or remove parts; stock and total cost update automatically |
 | `POST /repairs/{id}/complete` | repairer | result, payment, labour cost, optional warranty |
+| `POST /repairs/{id}/mark-paid` | repairer | record that a pending payment was collected |
 | `POST /repairs/{id}/feedback` | customer | rating 1 to 5 and comments, once per repair |
 | `GET /requests/{id}` | customer / repairer | now includes diagnoses, repair, parts, warranty and feedback |
 | `GET /inventory`, `POST /inventory/restock` | repairer | the shop's stock and restocking |
@@ -75,4 +79,5 @@ Demo logins (password `demo123`): customer `customer@demo.com`, repairer `fixit@
 ```
 pytest -v
 ```
-They use the seeded database and clean up the rows they create.
+They use the seeded database and clean up the rows they create. The OpenStreetMap tests need one successful sync first.
+`npm test` in `frontend` adds a real completed repair that stays in the database, so avoid it before a demo.

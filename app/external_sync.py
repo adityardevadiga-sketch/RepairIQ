@@ -1,6 +1,8 @@
 """Live external business & reputation sync using OpenStreetMap (no key needed) and optional Google Places API."""
+import csv
 from datetime import datetime, timezone
 import os
+from pathlib import Path
 from urllib.parse import quote_plus
 import httpx
 from psycopg2.extras import RealDictCursor
@@ -25,14 +27,20 @@ OSM_NODE_MAP = {
     10: 12951424132, # Asus Laptop & Mobile Repair (Marathahalli)
 }
 
+# Fields that come from OpenStreetMap and are kept when OSM cannot be reached
+OSM_FIELDS = ("osm_verified", "osm_name", "osm_category", "osm_address", "osm_phone", "osm_website", "latitude", "longitude")
+
 OVERPASS_ENDPOINTS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass-api.de/api/interpreter",
 ]
 
 
-def _fetch_osm_nodes(node_ids: list[int]) -> dict[int, dict]:
-    """Fetch real OSM node tags/coordinates via Overpass API, falling back to Nominatim /lookup."""
+def _fetch_osm_nodes(node_ids: list[int]) -> dict[int, dict] | None:
+    """Fetch real OSM node tags/coordinates via Overpass API, falling back to Nominatim /lookup.
+
+    Returns None when no OSM service gave a usable answer, so an outage is never mistaken for "shop not listed".
+    """
     if not node_ids:
         return {}
     id_csv = ",".join(str(nid) for nid in node_ids)
@@ -74,10 +82,36 @@ def _fetch_osm_nodes(node_ids: list[int]) -> dict[int, dict]:
                     "lon": float(item["lon"]),
                     "tags": tags,
                 }
-            return out
+            if out:
+                return out
     except Exception:
         pass
-    return {}
+    return None
+
+
+RATINGS_FILE = Path(__file__).resolve().parent.parent / "db" / "google_ratings.csv"
+
+
+def load_manual_ratings() -> dict[str, dict]:
+    """Ratings read by hand from Google Maps (db/google_ratings.csv). Rows without a rating are ignored."""
+    out = {}
+    try:
+        with open(RATINGS_FILE, newline="", encoding="utf-8-sig") as fh:
+            for row in csv.DictReader(fh):
+                try:
+                    rating = float((row.get("google_rating") or "").strip())
+                except ValueError:
+                    continue
+                count = (row.get("review_count") or "").strip().replace(",", "")
+                if 1 <= rating <= 5:
+                    out[row["shop_name"].strip()] = {
+                        "rating": rating,
+                        "count": int(count) if count.isdigit() else None,
+                        "checked_on": (row.get("checked_on") or "").strip() or None,
+                    }
+    except FileNotFoundError:
+        pass
+    return out
 
 
 def _fetch_google_place(shop_name: str, area: str, api_key: str) -> dict | None:
@@ -117,12 +151,15 @@ def sync_external_signals(pg_conn) -> dict:
         )
         shops = cur.fetchall()
 
-    osm_by_id = _fetch_osm_nodes(list(OSM_NODE_MAP.values()))
+    fetched = _fetch_osm_nodes(list(OSM_NODE_MAP.values()))
+    osm_reachable = fetched is not None
+    osm_by_id = fetched or {}
     api_key = (os.getenv("GOOGLE_PLACES_API_KEY") or "").strip()
     now = datetime.now(timezone.utc)
     mdb = mongo.get_mongo_db()
     mongo.ensure_indexes(mdb)
 
+    manual = load_manual_ratings()
     osm_ok = 0
     google_ok = 0
     for s in shops:
@@ -157,6 +194,13 @@ def sync_external_signals(pg_conn) -> dict:
             g_url = place.get("googleMapsUri") or default_gmaps
             g_source = "google_places_api_live"
             data_source = "openstreetmap_live+google_places_live"
+        elif shop_name in manual:
+            g_rating = manual[shop_name]["rating"]
+            g_count = manual[shop_name]["count"]
+            g_status = None
+            g_url = default_gmaps
+            g_source = "google_maps_manual"
+            data_source = ("openstreetmap_live" if osm_verified else "unverified") + "+google_maps_manual"
         else:
             g_rating = None
             g_count = None
@@ -183,9 +227,17 @@ def sync_external_signals(pg_conn) -> dict:
             "google_review_count": g_count,
             "google_business_status": g_status,
             "google_source": g_source,
+            "google_checked_on": manual[shop_name]["checked_on"] if g_source == "google_maps_manual" else None,
             "data_source": data_source,
             "synced_at": now,
         }
+        if not osm_reachable:
+            # An outage says nothing about the shop: keep the last OSM result for the same node.
+            previous = mdb.repairer_external_signals.find_one({"repairer_id": rid}) or {}
+            if previous.get("osm_verified") and previous.get("osm_node_id") == nid:
+                doc.update({k: previous.get(k) for k in OSM_FIELDS})
+                doc["data_source"] = "openstreetmap_cached" + ("+google" if g_rating is not None else "")
+                osm_ok += 1
         mdb.repairer_external_signals.update_one(
             {"repairer_id": rid},
             {"$set": doc},
@@ -195,6 +247,7 @@ def sync_external_signals(pg_conn) -> dict:
     return {
         "synced": len(shops),
         "osm_verified": osm_ok,
+        "osm_reachable": osm_reachable,
         "google_live": google_ok,
         "google_api_configured": bool(api_key),
         "synced_at": now.isoformat().replace("+00:00", "Z"),

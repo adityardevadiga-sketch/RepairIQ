@@ -149,6 +149,21 @@ CREATE TABLE feedback (
 );
 
 -- =============================================================================
+-- INDEXES (foreign keys and lookup columns used by matching, lists and views)
+-- =============================================================================
+CREATE INDEX idx_requests_customer     ON repair_requests (customer_id);
+CREATE INDEX idx_requests_repairer     ON repair_requests (selected_repairer_id);
+CREATE INDEX idx_requests_device_fault ON repair_requests (device_model_id, reported_fault_id);
+CREATE INDEX idx_requests_serial       ON repair_requests (device_serial_no) WHERE device_serial_no IS NOT NULL;
+CREATE INDEX idx_diagnoses_request     ON diagnoses (request_id);
+CREATE INDEX idx_diagnoses_fault       ON diagnoses (diagnosed_fault_id);
+CREATE INDEX idx_repairs_status        ON repairs (status);
+CREATE INDEX idx_repair_parts_part     ON repair_parts (part_id);
+CREATE INDEX idx_inventory_part        ON inventory (part_id);
+CREATE INDEX idx_parts_device_model    ON parts (device_model_id);
+CREATE INDEX idx_repairers_location    ON repairers (location_id);
+
+-- =============================================================================
 -- TRIGGERS & AUTOMATION
 -- =============================================================================
 
@@ -331,7 +346,8 @@ BEGIN
         OR NEW.start_date IS DISTINCT FROM OLD.start_date
         OR NEW.completion_date IS DISTINCT FROM OLD.completion_date
         OR NEW.labour_cost IS DISTINCT FROM OLD.labour_cost
-        OR NEW.payment_status IS DISTINCT FROM OLD.payment_status
+        OR (NEW.payment_status IS DISTINCT FROM OLD.payment_status
+            AND NOT (OLD.payment_status = 'Pending' AND NEW.payment_status = 'Paid'))  -- collecting a due payment is allowed
         OR NEW.repair_result IS DISTINCT FROM OLD.repair_result
         OR (NEW.total_cost IS DISTINCT FROM OLD.total_cost AND pg_trigger_depth() <= 1)
     ) THEN
@@ -345,21 +361,26 @@ CREATE TRIGGER before_completed_repair_lock
 BEFORE UPDATE ON repairs
 FOR EACH ROW EXECUTE FUNCTION trg_lock_completed_repair();
 
--- 9. Immutability guard: disallow adding or editing parts after a repair is Completed
+-- 9. Immutability guard: disallow adding, editing or removing parts after a repair is Completed.
+--    Only the test cleanup scripts may bypass it, with: SET LOCAL repairiq.maintenance = 'on'
 CREATE OR REPLACE FUNCTION trg_lock_completed_repair_parts() RETURNS TRIGGER AS $$
 DECLARE
     v_status VARCHAR(20);
 BEGIN
-    SELECT status INTO v_status FROM repairs WHERE repair_id = NEW.repair_id;
-    IF v_status = 'Completed' THEN
+    SELECT status INTO v_status FROM repairs
+     WHERE repair_id = CASE WHEN TG_OP = 'DELETE' THEN OLD.repair_id ELSE NEW.repair_id END;
+    IF v_status = 'Completed' AND current_setting('repairiq.maintenance', true) IS DISTINCT FROM 'on' THEN
         RAISE EXCEPTION 'Parts cannot be modified after a repair is completed' USING ERRCODE = 'P0001';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
     END IF;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER before_completed_repair_parts_lock
-BEFORE INSERT OR UPDATE ON repair_parts
+BEFORE INSERT OR UPDATE OR DELETE ON repair_parts
 FOR EACH ROW EXECUTE FUNCTION trg_lock_completed_repair_parts();
 
 -- =============================================================================
@@ -555,6 +576,7 @@ agg AS (
 SELECT
     a.*,
     CASE
+        WHEN a.repairs_completed = 0 THEN 'New'
         WHEN a.bounce_back_count >= 2 OR a.suspicious_repairs >= 3 OR a.avg_quote_drift_pct > 25 THEN 'Flagged'
         WHEN a.bounce_back_count >= 1 OR a.suspicious_repairs >= 1 OR a.avg_quote_drift_pct > 15 THEN 'Watch'
         ELSE 'Verified'

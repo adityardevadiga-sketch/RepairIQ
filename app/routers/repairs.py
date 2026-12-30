@@ -125,6 +125,19 @@ def complete_repair(repair_id: int, body: CompleteRepair, user=Depends(require("
     return full(db, rp["request_id"], user)
 
 
+@router.post("/repairs/{repair_id}/mark-paid")
+def mark_paid(repair_id: int, user=Depends(require("repairer")), db=Depends(get_db)):
+    """Record that a pending payment was collected. Nothing else about a completed repair can change."""
+    rp = _own_repair(db, repair_id, user, "repairer")
+    done = q(db, """UPDATE repairs SET payment_status = 'Paid'
+                     WHERE repair_id = %s AND status = 'Completed' AND payment_status = 'Pending' RETURNING repair_id""", (repair_id,), one=True)
+    if not done:
+        raise HTTPException(409, "Only a completed repair with a pending payment can be marked as paid")
+    db.commit()
+    mongo.log_event(rp["request_id"], "Payment Received", f"repairer:{user['id']}", repair_id=repair_id)
+    return full(db, rp["request_id"], user)
+
+
 # ---- customer: feedback ---------------------------------------------------------------------------
 @router.post("/repairs/{repair_id}/feedback", status_code=201)
 def give_feedback(repair_id: int, body: FeedbackCreate, user=Depends(require("customer")), db=Depends(get_db)):

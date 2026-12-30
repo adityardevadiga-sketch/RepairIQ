@@ -10,8 +10,8 @@ export default function Insights({ role }) {
     <div>
       <div className="page-head">
         <div>
-          <h2>Service intelligence &amp; insights</h2>
-          <p className="mu">Historical cost benchmarks, repairer performance, common failure modes, and spare part demand.</p>
+          <h2>Insights</h2>
+          <p className="mu">What repairs cost, how shops perform, and what breaks most often.</p>
         </div>
       </div>
       <Estimator cat={cat} />
@@ -62,7 +62,7 @@ function Ranking() {
           <thead><tr><th>Shop</th><th>Area</th><th>Repairs</th><th>Success</th><th>Avg cost</th><th>Avg days</th><th>Rating</th></tr></thead>
           <tbody>{data.map((r, i) => (
             <tr key={r.repairer_id}>
-              <td><span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b><div className="mu" style={{ marginLeft: '30px' }}>{r.technician_name}</div></td>
+              <td><span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b><div className="mu" style={{ marginLeft: '40px' }}>{r.technician_name}</div></td>
               <td>{r.area}</td><td>{r.repairs_completed}</td>
               <td><span className="chip ok">{pct(r.success_rate_pct)}</span></td><td>{inr(r.avg_total_cost)}</td><td>{r.avg_days ?? '–'}</td><td>{r.avg_rating ?? '–'}</td>
             </tr>
@@ -79,20 +79,22 @@ function TrustAudit() {
   const [syncMsg, setSyncMsg] = useState('')
   const syncNow = () => act.run(async () => {
     const res = await api('/analytics/sync-external', { method: 'POST' })
-    setSyncMsg(`Synced ${res.osm_verified}/${res.synced} shops live from OpenStreetMap${res.google_live ? ` + ${res.google_live} Google Places` : ''}`)
+    setSyncMsg(res.osm_reachable === false
+      ? `OpenStreetMap could not be reached. Kept the last verified data for ${res.osm_verified}/${res.synced} shops`
+      : `Synced ${res.osm_verified}/${res.synced} shops live from OpenStreetMap${res.google_live ? ` + ${res.google_live} Google Places` : ''}`)
     await reload()
   })
   return (
     <div className="card scroll">
       <div className="row" style={{ marginBottom: '10px' }}>
         <div>
-          <h3>Anti-gaming trust &amp; live OpenStreetMap verification</h3>
-          <p className="mu">PostgreSQL Bayesian smoothing, 90-day serial bounce-backs &amp; quote drift, paired with live OpenStreetMap directory data.</p>
+          <h3>Can you trust the numbers?</h3>
+          <p className="mu">Success rates adjusted for small samples, devices that came back within 90 days, and how far bills moved from the estimate. Locations come from OpenStreetMap.</p>
         </div>
         <div className="row" style={{ gap: '8px' }}>
           <span className="tag-chip">Live OSM + MongoDB</span>
           <button className="btn small ghost" type="button" disabled={act.busy} onClick={syncNow}>
-            {act.busy ? 'Syncing…' : 'Sync live web data'}
+            {act.busy ? 'Syncing…' : 'Sync locations and ratings'}
           </button>
         </div>
       </div>
@@ -106,7 +108,7 @@ function TrustAudit() {
               <th>Bayesian success</th>
               <th>Bounce-backs</th>
               <th>Quote drift</th>
-              <th>Google Maps</th>
+              <th>Google rating</th>
               <th>Trust score</th>
               <th>Audit status</th>
             </tr>
@@ -117,18 +119,18 @@ function TrustAudit() {
             const gCnt = ext?.google_review_count
             const statusClass = r.divergence_alert || r.trust_status === 'Flagged'
               ? 'er'
-              : (r.trust_status === 'Watch' ? 'warn' : 'ok')
-            const statusLabel = r.divergence_alert ? 'Divergence alert' : r.trust_status
+              : (r.trust_status === 'Watch' ? 'warn' : r.trust_status === 'New' ? '' : 'ok')
+            const statusLabel = r.divergence_alert ? 'Needs a closer look' : r.trust_status
             return (
               <tr key={r.repairer_id}>
                 <td>
                   <b>{r.shop_name}</b>
                   <div className="tag-list" style={{ margin: '4px 0 0' }}>
                     <span className={`chip ${ext?.osm_verified ? 'ok' : 'warn'}`}>
-                      {ext?.osm_verified ? 'OSM Verified ✓' : 'Unverified on OSM'}
+                      {ext?.osm_verified ? 'On OpenStreetMap' : 'Exact location not confirmed'}
                     </span>
-                    {ext?.osm_url && <a className="tag-chip" href={ext.osm_url} target="_blank" rel="noreferrer">OSM Map ↗</a>}
-                    {ext?.osm_website && <a className="tag-chip" href={ext.osm_website} target="_blank" rel="noreferrer">Site ↗</a>}
+                    {ext?.osm_url && <a className="tag-chip" href={ext.osm_url} target="_blank" rel="noreferrer">OSM Map</a>}
+                    {ext?.osm_website && <a className="tag-chip" href={ext.osm_website} target="_blank" rel="noreferrer">Site</a>}
                   </div>
                 </td>
                 <td><span className="chip ok">{pct(r.bayesian_success_pct)}</span></td>
@@ -136,9 +138,9 @@ function TrustAudit() {
                 <td className="mono">{Number(r.avg_quote_drift_pct) >= 0 ? `+${r.avg_quote_drift_pct}%` : `${r.avg_quote_drift_pct}%`}</td>
                 <td>
                   {gRat != null
-                    ? <><b>{gRat}★</b> <span className="mu">({gCnt})</span></>
+                    ? <><b>{gRat}</b> <span className="stars">★</span> <span className="mu">{gCnt != null ? `(${gCnt})` : ''}</span></>
                     : ext?.google_maps_url
-                      ? <a className="tag-chip" href={ext.google_maps_url} target="_blank" rel="noreferrer">View on Google Maps ↗</a>
+                      ? <a className="tag-chip" href={ext.google_maps_url} target="_blank" rel="noreferrer">View on Google Maps</a>
                       : '–'}
                 </td>
                 <td><b>{pct(r.blended_trust_score)}</b></td>

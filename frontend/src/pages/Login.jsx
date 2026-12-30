@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
+import ExplodedPhone from '../ExplodedPhone'
 import { Field, Msg, useAction, useCatalog } from '../ui'
 
 export default function Login({ onLogin }) {
@@ -27,17 +28,31 @@ export default function Login({ onLogin }) {
 
   return (
     <div className="auth-wrap">
-      <div className="auth page-enter">
-        <div className="auth-brand">
-          <div className="auth-logo" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+      <svg className="planes" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <polygon points="300,900 760,300 1130,170 900,900" fill="#2b2c2f" />
+        <polygon points="760,300 1130,170 1440,250 1440,470 1050,330" fill="#3b3d40" />
+        <polygon points="1130,170 1440,20 1440,250" fill="#55575b" />
+        <polygon points="0,900 0,760 540,430 760,300 300,900" fill="#3a3c3f" />
+        <polygon points="1050,330 1440,470 1440,900 900,900" fill="#202123" />
+        <path d="M0 760 760 300 1440 20M760 300 1440 470M300 900 760 300" stroke="#fff" strokeOpacity=".07" fill="none" />
+      </svg>
+      <div className="auth-top">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
               <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
             </svg>
-          </div>
-          <h1>RepairIQ</h1>
-          <p className="mu">Repair History &amp; Service Intelligence</p>
+          </span>
+          <span>Repair<b>IQ</b></span>
         </div>
-
+      </div>
+      <div className="auth">
+        <div className="hero">
+          <ExplodedPhone />
+          <h1>Find the shop that has fixed it before.</h1>
+          <p>RepairIQ ranks Bengaluru repair shops by how they did on your exact phone or laptop, with your exact fault.</p>
+        </div>
+        <div>
         <div className="seg" role="group" aria-label="Account type">
           {['customer', 'repairer'].map(r => (
             <button key={r} type="button" className={role === r ? 'on' : ''} onClick={() => { setRole(r); act.run(async () => {}) }}>
@@ -48,7 +63,7 @@ export default function Login({ onLogin }) {
 
         <form className="card auth-card" onSubmit={submit}>
           <h2>{reg ? 'Register' : 'Log in'} as {role}</h2>
-          <p className="mu">{reg ? 'Create a new account to get started.' : 'Sign in to manage requests, repairs, and insights.'}</p>
+          <p className="mu">{reg ? 'Create a new account to get started.' : 'Repair History & Service Intelligence'}</p>
           <div className="stack">
             {reg && <Field label={rep ? 'Technician name' : 'Full name'}><input value={v.name} onChange={set('name')} required /></Field>}
             {reg && rep && <Field label="Shop name"><input value={v.shop_name} onChange={set('shop_name')} required /></Field>}
@@ -84,6 +99,7 @@ export default function Login({ onLogin }) {
             <button type="button" className="btn small ghost" onClick={fillDemo}>Fill demo</button>
           </div>
         )}
+        </div>
       </div>
     </div>
   )

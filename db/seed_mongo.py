@@ -8,7 +8,7 @@ Creates indexes and idempotently populates:
 Run from the project root:
     python db/seed_mongo.py
 """
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 import os
 import sys
 
@@ -23,6 +23,83 @@ load_dotenv()
 
 # Category-specific semi-structured specs keyed by (brand, model_name)
 DEVICE_SPECS_CATALOG = {
+    ('OnePlus', '11R 5G'): {
+        "specs": {'display': '6.74-inch AMOLED, 120Hz',
+                  'battery_mah': 5000,
+                  'charging_port': 'USB-C, 100W SUPERVOOC',
+                  'common_spares': ['AMOLED Screen', 'Dual-Cell Battery', 'Charging Board']},
+        "repairability_notes": 'Glass back lifts with even heat; disconnect the dual-cell battery before touching the charging board.',
+    },
+    ('Google', 'Pixel 7a'): {
+        "specs": {'display': '6.1-inch OLED, 90Hz',
+                  'battery_mah': 4385,
+                  'charging_port': 'USB-C 3.2',
+                  'ingress_protection': 'IP67',
+                  'common_spares': ['OLED Display Kit', 'Battery', 'Camera Bar Glass']},
+        "repairability_notes": 'Opens from the display side; recalibrate the under-display fingerprint reader after a screen swap.',
+    },
+    ('Apple', 'iPhone 14'): {
+        "specs": {'display': '6.1-inch Super Retina XDR OLED, 60Hz',
+                  'battery_mah': 3279,
+                  'charging_port': 'Lightning flex assembly',
+                  'ingress_protection': 'IP68',
+                  'common_spares': ['OLED Display', 'Battery', 'Lightning Dock Flex']},
+        "repairability_notes": 'Back glass comes off separately, which makes battery access easier than on the iPhone 13.',
+    },
+    ('Apple', 'MacBook Air M2'): {
+        "specs": {'display': '13.6-inch Liquid Retina, 2560x1664',
+                  'battery_wh': 52.6,
+                  'ram_slots': 'Unified memory (not upgradable)',
+                  'storage_bays': 'Soldered SSD',
+                  'charging_port': 'MagSafe 3 + 2x Thunderbolt / USB 4',
+                  'cooling': 'Fanless'},
+        "repairability_notes": 'Pentalobe bottom screws; the battery uses stretch-release adhesive tabs.',
+    },
+    ('Dell', 'XPS 13 9315'): {
+        "specs": {'display': '13.4-inch FHD+, 1920x1200',
+                  'battery_wh': 51,
+                  'ram_slots': 'Soldered LPDDR5',
+                  'storage_bays': 'Soldered SSD',
+                  'charging_port': '2x Thunderbolt 4 (USB-C)',
+                  'cooling': 'Fan with heat pipe'},
+        "repairability_notes": 'Memory and storage are soldered, so back up data before any board work.',
+    },
+    ('Lenovo', 'ThinkPad X1 C10'): {
+        "specs": {'display': '14-inch WUXGA IPS, 1920x1200',
+                  'battery_wh': 57,
+                  'ram_slots': 'Soldered LPDDR5',
+                  'storage_bays': '1x M.2 2280 NVMe',
+                  'charging_port': '2x Thunderbolt 4 (USB-C)',
+                  'cooling': 'Dual fans'},
+        "repairability_notes": 'Captive bottom screws and a modular SSD; disable the battery in BIOS before servicing.',
+    },
+    ('HP', 'Pavilion 15'): {
+        "specs": {'display': '15.6-inch FHD IPS',
+                  'battery_wh': 41,
+                  'ram_slots': '2x SO-DIMM (upgradable)',
+                  'storage_bays': '1x M.2 NVMe',
+                  'charging_port': 'DC barrel jack + USB-C',
+                  'cooling': 'Fan with heat pipe'},
+        "repairability_notes": 'Some bottom screws sit under the rubber feet; the DC jack cable is modular.',
+    },
+    ('ASUS', 'ROG Zephyrus G14'): {
+        "specs": {'display': '14-inch QHD+, 165Hz',
+                  'battery_wh': 76,
+                  'ram_slots': 'Soldered + 1x SO-DIMM (DDR5)',
+                  'storage_bays': '1x M.2 2280 NVMe',
+                  'charging_port': 'DC jack + USB-C PD',
+                  'cooling': 'Dual fans, liquid metal on CPU'},
+        "repairability_notes": 'Liquid metal is conductive: mask the area around the CPU before removing the heatsink.',
+    },
+    ('Acer', 'Swift Go 14'): {
+        "specs": {'display': '14-inch 2.8K OLED, 90Hz',
+                  'battery_wh': 65,
+                  'ram_slots': 'Soldered LPDDR5',
+                  'storage_bays': '1x M.2 NVMe',
+                  'charging_port': '2x Thunderbolt 4 (USB-C)',
+                  'cooling': 'Dual fans'},
+        "repairability_notes": 'The OLED panel is thin; support the whole lid when separating it.',
+    },
     ("Samsung", "Galaxy S23"): {
         "specs": {
             "display": "6.1-inch Dynamic AMOLED 2X, 120Hz",
@@ -36,7 +113,7 @@ DEVICE_SPECS_CATALOG = {
     ("Apple", "iPhone 13"): {
         "specs": {
             "display": "6.1-inch Super Retina XDR OLED",
-            "battery_mah": 3240,
+            "battery_mah": 3227,
             "charging_port": "Lightning flex assembly",
             "ingress_protection": "IP68 (perimeter adhesive seal)",
             "common_spares": ["OLED Display", "Battery Pack", "Lightning Flex", "Earpiece Sensor Flex"],
@@ -256,10 +333,13 @@ FAULT_NOTE_TEMPLATES = {
 }
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 def _dt(d, hour=10):
     if d is None:
         return datetime.now(timezone.utc)
-    return datetime.combine(d, time(hour, 0, 0), tzinfo=timezone.utc)
+    return datetime.combine(d, time(hour, 0, 0), tzinfo=IST)
 
 
 def seed():

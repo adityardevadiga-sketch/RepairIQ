@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.db import _get_pool
-from app import mongo
+from app import external_sync, mongo
 
 client = TestClient(app)
 
@@ -16,6 +16,25 @@ def _login(role, email, password="demo123"):
 
 def _auth(tok):
     return {"Authorization": f"Bearer {tok}"}
+
+
+def _sql(query):
+    conn = _get_pool().getconn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            return cur.fetchall()
+    finally:
+        conn.rollback()
+        _get_pool().putconn(conn)
+
+
+@pytest.fixture(scope="module")
+def sync_result():
+    """Sync once from OpenStreetMap, so no test depends on what an earlier run left in MongoDB."""
+    res = client.post("/analytics/sync-external", headers=_auth(_login("customer", "customer@demo.com")))
+    assert res.status_code == 200
+    return res.json()
 
 
 def test_completed_repair_immutability_triggers():
@@ -40,12 +59,21 @@ def test_completed_repair_immutability_triggers():
                 )
             assert "completed" in str(exc_part.value).lower()
             conn.rollback()
+
+            with pytest.raises(psycopg2.Error) as exc_del:
+                cur.execute("DELETE FROM repair_parts WHERE repair_id IN (SELECT repair_id FROM repairs WHERE status = 'Completed')")
+            assert "completed" in str(exc_del.value).lower()
+            conn.rollback()
+
+            with pytest.raises(psycopg2.Error):                # a paid repair cannot go back to unpaid
+                cur.execute("UPDATE repairs SET payment_status = 'Pending' WHERE status = 'Completed' AND payment_status = 'Paid'")
+            conn.rollback()
     finally:
         conn.rollback()
         _get_pool().putconn(conn)
 
 
-def test_bayesian_smoothing_and_enriched_matching():
+def test_bayesian_smoothing_and_enriched_matching(sync_result):
     """find_repairers() shrinks small sample sizes via Bayesian prior and returns live OpenStreetMap fields."""
     cust = _login("customer", "customer@demo.com")
     rows = client.get("/requests/201/repairers", headers=_auth(cust)).json()
@@ -59,25 +87,32 @@ def test_bayesian_smoothing_and_enriched_matching():
     assert gadjoy["osm_url"].startswith("https://www.openstreetmap.org/node/")
 
 
-def test_trust_audit_and_live_sync_endpoint():
+def test_trust_audit_and_live_sync_endpoint(sync_result):
     """GET /analytics/trust-audit & POST /analytics/sync-external use real OpenStreetMap data and zero fake ratings."""
     cust = _login("customer", "customer@demo.com")
-    sync_res = client.post("/analytics/sync-external", headers=_auth(cust))
-    assert sync_res.status_code == 200
-    sync_body = sync_res.json()
-    assert sync_body["synced"] == 10 and sync_body["osm_verified"] == 10
+    shop_ids = {r[0] for r in _sql("SELECT repairer_id FROM repairers")}
+    mapped = shop_ids & set(external_sync.OSM_NODE_MAP)
+    assert len(mapped) == 10                                   # the ten seeded shops are all still there
+    assert sync_result["synced"] == len(shop_ids)
+    assert sync_result["osm_verified"] == len(mapped), sync_result
 
     rows = client.get("/analytics/trust-audit", headers=_auth(cust)).json()
-    assert len(rows) == 10
+    assert {r["repairer_id"] for r in rows} == shop_ids
+    for r in rows:                                             # a shop we have no OSM node for is never shown as verified
+        assert r["external_signal"]["osm_verified"] is (r["repairer_id"] in mapped)
     scores = [r["blended_trust_score"] for r in rows]
     assert scores == sorted(scores, reverse=True)
     by_name = {r["shop_name"]: r for r in rows}
     ifix = by_name["iFix India (Koramangala)"]
     assert ifix["external_signal"]["osm_verified"] is True
     assert ifix["external_signal"]["osm_website"] == "https://www.ifixindia.in/"
-    assert ifix["external_signal"]["google_source"] in ("api_key_not_configured", "google_places_api_live")
-    if ifix["external_signal"]["google_source"] == "api_key_not_configured":
-        assert ifix["external_signal"]["google_rating"] is None
+    manual = external_sync.load_manual_ratings()
+    for r in rows:                                             # a rating is only ever shown with a real source
+        ext = r["external_signal"]
+        if ext["google_source"] == "google_maps_manual":
+            assert ext["google_rating"] == manual[r["shop_name"]]["rating"]
+        elif ext["google_source"] != "google_places_api_live":
+            assert ext["google_rating"] is None
 
 
 def test_two_key_customer_outcome_verification():
@@ -127,3 +162,32 @@ def test_two_key_customer_outcome_verification():
             mdb.repair_event_log.replace_one({"request_id": req_id}, snapshot)
         else:
             mdb.repair_event_log.delete_one({"request_id": req_id})
+
+
+def test_osm_outage_keeps_verified_data(monkeypatch):
+    """An unreachable OSM must not turn verified shops into unverified ones. Uses its own throwaway MongoDB database."""
+    monkeypatch.setattr(mongo, "MONGO_DB", "repairiq_pytest")
+    mdb = mongo.get_mongo_db()
+    assert mdb.name == "repairiq_pytest"
+    node = external_sync.OSM_NODE_MAP[1]
+    element = {"id": node, "lat": 12.9, "lon": 77.6, "tags": {"name": "Shop one", "website": "https://example.com/"}}
+    conn = _get_pool().getconn()
+    try:
+        monkeypatch.setattr(external_sync, "_fetch_osm_nodes", lambda ids: {node: element})
+        assert external_sync.sync_external_signals(conn)["osm_verified"] == 1
+
+        monkeypatch.setattr(external_sync, "_fetch_osm_nodes", lambda ids: None)          # outage
+        out = external_sync.sync_external_signals(conn)
+        assert out["osm_reachable"] is False and out["osm_verified"] == 1
+        kept, never_verified = mongo.get_external_signal(1), mongo.get_external_signal(2)
+        assert kept["osm_verified"] is True and kept["osm_website"] == "https://example.com/"
+        assert kept["data_source"].startswith("openstreetmap_cached")
+        assert never_verified["osm_verified"] is False
+
+        monkeypatch.setattr(external_sync, "_fetch_osm_nodes", lambda ids: {-1: {}})      # OSM answers, node is gone
+        external_sync.sync_external_signals(conn)
+        assert mongo.get_external_signal(1)["osm_verified"] is False
+    finally:
+        conn.rollback()
+        _get_pool().putconn(conn)
+        mdb.client.drop_database("repairiq_pytest")

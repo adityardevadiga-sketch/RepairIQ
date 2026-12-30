@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.db import _get_pool
+from app import mongo
 
 client = TestClient(app)
 STAMP = str(int(time.time()))
@@ -24,13 +25,16 @@ def cleanup():
     """Snapshot the stock of the test shops, and afterwards delete everything the tests created and restore the stock."""
     conn = _get_pool().getconn()
     with conn.cursor() as cur:
-        cur.execute("SELECT repairer_id, part_id, quantity FROM inventory WHERE repairer_id IN (1, 2)")
+        cur.execute("SELECT quantity, last_updated, repairer_id, part_id FROM inventory WHERE repairer_id IN (1, 2)")
         snapshot = cur.fetchall()
     conn.commit()
     yield
     with conn.cursor() as cur:
+        cur.execute("SET LOCAL repairiq.maintenance = 'on'")
         cur.execute("""CREATE TEMP TABLE t AS SELECT request_id FROM repair_requests WHERE device_serial_no LIKE 'SN-TEST-%'
                        OR customer_id IN (SELECT customer_id FROM customers WHERE email LIKE 'apitest-%')""")
+        cur.execute("SELECT request_id FROM t")
+        rids = [r[0] for r in cur.fetchall()]
         cur.execute("""CREATE TEMP TABLE tr AS SELECT r.repair_id FROM repairs r JOIN diagnoses d ON d.diagnosis_id = r.diagnosis_id
                        WHERE d.request_id IN (SELECT request_id FROM t)""")
         cur.execute("DELETE FROM feedback WHERE repair_id IN (SELECT repair_id FROM tr)")
@@ -41,10 +45,12 @@ def cleanup():
         cur.execute("DELETE FROM repair_requests WHERE request_id IN (SELECT request_id FROM t)")
         cur.execute("DELETE FROM customers WHERE email LIKE 'apitest-%'")
         cur.execute("DELETE FROM repairers WHERE email LIKE 'apitest-%'")
-        cur.execute("DELETE FROM inventory WHERE repairer_id IN (1, 2)")
-        cur.executemany("INSERT INTO inventory (repairer_id, part_id, quantity) VALUES (%s, %s, %s)", snapshot)
+        # Put the existing stock rows back exactly as they were; never delete them.
+        cur.executemany("UPDATE inventory SET quantity = %s, last_updated = %s WHERE repairer_id = %s AND part_id = %s", snapshot)
     conn.commit()
     _get_pool().putconn(conn)
+    if rids and mongo.mongo_status()["status"] == "ok":
+        mongo.get_mongo_db().repair_event_log.delete_many({"request_id": {"$in": rids}})
 
 
 def test_health_and_catalog():
@@ -191,6 +197,7 @@ def test_repair_flow():
     assert date.fromisoformat(rep["warranty_end"]) == date.fromisoformat(rep["completion_date"]) + timedelta(days=90)
     assert client.post(f"/repairs/{repair_id}/complete", json={"repair_result": "Failed"}, headers=auth(fix)).status_code == 409
     assert client.post(f"/repairs/{repair_id}/parts", json={"part_id": part["part_id"]}, headers=auth(fix)).status_code == 409
+    assert client.post(f"/repairs/{repair_id}/mark-paid", headers=auth(fix)).status_code == 409             # already paid
 
     # --- feedback: only the customer, once, rating 1 to 5
     assert client.post(f"/repairs/{repair_id}/feedback", json={"rating": 5}, headers=auth(other)).status_code == 404
@@ -205,6 +212,26 @@ def test_repair_flow():
         detail = client.get(f"/requests/{rid}", headers=auth(tok)).json()
         assert detail["status"] == "Completed" and len(detail["diagnoses"]) == 2 and detail["repair"]["warranty_period_days"] == 90
         assert detail["repair_parts"][0]["quantity"] == 1
+
+
+def test_pending_payment_can_be_collected_once():
+    cust = login("customer", "customer@demo.com").json()["token"]
+    fix = login("repairer", "fixit@demo.com").json()["token"]
+    med = login("repairer", "medic@demo.com").json()["token"]
+    rid = client.post("/requests", headers=auth(cust), json={"device_model_id": 1, "reported_fault_id": 17, "preferred_location_id": 1,
+                      "device_serial_no": "SN-TEST-3", "problem_description": "Stuck on the logo screen"}).json()["request_id"]
+    client.post(f"/requests/{rid}/select-repairer", json={"repairer_id": 1}, headers=auth(cust))
+    dg = client.post(f"/requests/{rid}/diagnosis", headers=auth(fix), json={"diagnosed_fault_id": 17, "estimated_cost": 700, "findings": "Firmware corrupt"}).json()["diagnoses"][0]["diagnosis_id"]
+    client.post(f"/diagnoses/{dg}/decision", json={"decision": "Approved"}, headers=auth(cust))
+    rep = client.post(f"/diagnoses/{dg}/start-repair", json={"labour_cost": 700}, headers=auth(fix)).json()["repair"]["repair_id"]
+    assert client.post(f"/repairs/{rep}/mark-paid", headers=auth(fix)).status_code == 409                    # not completed yet
+    client.post(f"/repairs/{rep}/complete", json={"repair_result": "Successful", "payment_status": "Pending"}, headers=auth(fix))
+    assert client.post(f"/repairs/{rep}/mark-paid", headers=auth(cust)).status_code == 403
+    assert client.post(f"/repairs/{rep}/mark-paid", headers=auth(med)).status_code == 404
+    paid = client.post(f"/repairs/{rep}/mark-paid", headers=auth(fix))
+    assert paid.status_code == 200 and paid.json()["repair"]["payment_status"] == "Paid"
+    assert float(paid.json()["repair"]["total_cost"]) == 700
+    assert client.post(f"/repairs/{rep}/mark-paid", headers=auth(fix)).status_code == 409
 
 
 def test_inventory_and_parts_catalog():

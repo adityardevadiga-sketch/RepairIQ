@@ -33,6 +33,7 @@ function Form({ cat, onCreated }) {
         </div>
       </div>
 
+      <div className="with-aside">
       <form className="card" onSubmit={submit}>
         <div className="grid">
           <Field label="Device model"><select value={v.device_model_id} onChange={num('device_model_id')}><ModelOptions models={cat.models} /></select></Field>
@@ -48,6 +49,16 @@ function Form({ cat, onCreated }) {
         <Msg error={act.error} />
         <button className="btn" disabled={act.busy}>Submit request</button>
       </form>
+      <aside>
+        <h3>What happens next</h3>
+        <ol className="steps">
+          <li><b>Compare shops</b>See who has repaired this device and fault before, and what it cost.</li>
+          <li><b>Get an estimate</b>The shop you choose inspects the device and sends a price.</li>
+          <li><b>You decide</b>No repair starts until you approve the estimate.</li>
+          <li><b>Collect it</b>Get your warranty, then confirm the repair worked.</li>
+        </ol>
+      </aside>
+      </div>
     </div>
   )
 }

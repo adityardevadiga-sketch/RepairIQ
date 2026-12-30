@@ -74,7 +74,7 @@ def create_request(body: RequestCreate, user=Depends(require("customer")), db=De
 def list_requests(user=Depends(current_user), db=Depends(get_db)):
     """Customers see their own requests; repairers see requests that selected their shop."""
     col = "rq.customer_id" if user["role"] == "customer" else "rq.selected_repairer_id"
-    return q(db, DETAIL_SQL + f" WHERE {col} = %s ORDER BY rq.request_id DESC", (user["id"],))
+    return q(db, DETAIL_SQL + f" WHERE {col} = %s ORDER BY rq.request_date DESC, rq.request_id DESC", (user["id"],))
 
 
 @router.get("/requests/{request_id}")
@@ -114,7 +114,7 @@ def match_repairers(request_id: int, fault_id: int | None = None, user=Depends(r
         item["google_source"] = ext.get("google_source") if ext else None
         item["divergence_alert"] = bool(
             aud.get("bounce_back_count", 0) > 0
-            or (ext is not None and not ext.get("osm_verified", False))
+            or bool(ext and ext.get("osm_node_id") and not ext.get("osm_verified", False))
             or (ext and ext.get("google_rating") is not None and float(ext["google_rating"]) < 3.6)
         )
         out.append(item)

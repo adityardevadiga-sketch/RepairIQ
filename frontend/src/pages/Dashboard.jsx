@@ -19,7 +19,7 @@ export default function Dashboard() {
       <div className="page-head">
         <div>
           <h2>Shop dashboard</h2>
-          <p className="mu">Performance, revenue, active pipeline, and inventory alerts for {s.shop_name}.</p>
+          <p className="mu">How {s.shop_name} is doing, and what needs attention.</p>
         </div>
         <span className="chip">{s.area}, {s.city}</span>
       </div>
@@ -54,9 +54,9 @@ export default function Dashboard() {
           <div className="bars" role="img" aria-label="Monthly revenue chart">
             {d.monthly.map(m => (
               <div className="barcol" key={m.month} title={`${m.month}: ${m.repairs} repairs, ${inr(m.revenue)}`}>
-                <span className="mu mono" style={{ fontSize: '10.5px' }}>{inr(m.revenue)}</span>
-                <div className="bar" style={{ height: `${Math.max(4, (Number(m.revenue) / maxRev) * 100)}%` }} />
-                <span className="mu mono">{m.month.slice(2)}</span>
+                <span className="mu mono" style={{ fontSize: '13px' }}>{inr(m.revenue)}</span>
+                <div className="bar" style={{ height: `calc((100% - 56px) * ${Number(m.revenue) / maxRev})` }} />
+                <span className="mu mono">{new Date(m.month + '-01').toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })}</span>
               </div>
             ))}
           </div>

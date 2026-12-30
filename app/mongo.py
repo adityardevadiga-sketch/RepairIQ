@@ -25,6 +25,8 @@ def _now():
 
 def _iso(val):
     if isinstance(val, datetime):
+        if val.tzinfo is None:                       # PyMongo returns UTC times without a timezone
+            val = val.replace(tzinfo=timezone.utc)
         return val.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
     return val
 
