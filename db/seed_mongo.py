@@ -441,20 +441,20 @@ def seed():
                 events.append({
                     "stage": "Diagnosed",
                     "actor": f"repairer:{rq['selected_repairer_id']}",
-                    "at": _dt(rq["diagnosis_date"], 13),
+                    "at": _dt(rq["diagnosis_date"], 10),
                     "estimated_cost": float(rq["estimated_cost"]),
                 })
                 if rq["customer_decision"] in ("Approved", "Rejected"):
                     events.append({
                         "stage": rq["customer_decision"],
                         "actor": f"customer:{rq['customer_id']}",
-                        "at": _dt(rq["diagnosis_date"], 15),
+                        "at": _dt(rq["diagnosis_date"], 11),
                     })
             if rq["repair_id"]:
                 events.append({
                     "stage": "Repair Started",
                     "actor": f"repairer:{rq['selected_repairer_id']}",
-                    "at": _dt(rq["start_date"], 11),
+                    "at": _dt(rq["start_date"], 12),
                     "repair_id": rq["repair_id"],
                 })
                 if rq["completion_date"]:

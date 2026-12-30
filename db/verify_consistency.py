@@ -59,6 +59,8 @@ specs = {s["device_model_id"]: s for s in mdb.device_specs.find({})}
 check("Every device model has specs, and no extra ones exist", set(models) ^ set(specs))
 check("Specs are for the right device and not a placeholder", {i for i, s in specs.items() if i in models and ((s["brand"], s["model_name"]) != models[i] or "modular_serviceability" in s["specs"])})
 requests = {r[0]: r[1] for r in sql("SELECT request_id, status FROM repair_requests")}
+times = {e["request_id"]: [x["at"] for x in e.get("events", [])] for e in mdb.repair_event_log.find({})}
+check("Timeline events are in time order", {i for i, t in times.items() if t != sorted(t)})
 logs = {e["request_id"]: [x["stage"] for x in e.get("events", [])] for e in mdb.repair_event_log.find({})}
 check("Every request has an event timeline", set(requests) - set(logs))
 check("No timeline points to a missing request", set(logs) - set(requests))
