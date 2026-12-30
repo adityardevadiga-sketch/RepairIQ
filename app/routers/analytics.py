@@ -177,7 +177,7 @@ def trust_audit(user=Depends(current_user), db=Depends(get_db)):
             or item["bounce_back_count"] > 0
             or item["suspicious_repairs"] >= 2
             or float(item["avg_quote_drift_pct"] or 0) > 15.0
-            or bool(ext and ext.get("osm_node_id") and not osm_verified)   # a mapped shop vanished from OSM
+            or bool(ext and ext.get("osm_node_id") and ext.get("osm_checked") and not osm_verified)   # a mapped shop vanished from OSM
         )
         item["blended_trust_score"] = blended
         item["external_prior_pct"] = external_prior_pct

@@ -202,7 +202,7 @@ function Compare({ req, reload }) {
                 <span className="rank-badge">{i + 1}</span><b>{r.shop_name}</b>
                 <div className="mu" style={{ marginLeft: '40px' }}>{r.technician_name} · {r.area}{r.near_preferred ? ' · near you' : ''}</div>
                 <div className="trust-meta">
-                  <span className={`chip ${r.osm_verified ? 'ok' : 'warn'}`}>{r.osm_verified ? 'On OpenStreetMap' : 'Exact location not confirmed'}</span>
+                  <span className={`chip ${r.osm_verified ? 'ok' : ''}`}>{r.osm_verified ? 'On OpenStreetMap' : 'Exact location not confirmed'}</span>
                   {r.osm_url && <a href={r.osm_url} target="_blank" rel="noreferrer">Map</a>}
                   {r.google_maps_url && <a href={r.google_maps_url} target="_blank" rel="noreferrer">Google Maps</a>}
                   {r.google_rating != null && <span><span className="stars">★</span> {r.google_rating} on Google{r.google_review_count != null ? ` (${r.google_review_count})` : ''}</span>}

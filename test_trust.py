@@ -173,6 +173,11 @@ def test_osm_outage_keeps_verified_data(monkeypatch):
     element = {"id": node, "lat": 12.9, "lon": 77.6, "tags": {"name": "Shop one", "website": "https://example.com/"}}
     conn = _get_pool().getconn()
     try:
+        monkeypatch.setattr(external_sync, "_fetch_osm_nodes", lambda ids: None)          # OSM down on the very first sync
+        external_sync.sync_external_signals(conn)
+        first = client.get("/analytics/trust-audit", headers=_auth(_login("customer", "customer@demo.com"))).json()
+        assert not any(r["divergence_alert"] for r in first)
+
         monkeypatch.setattr(external_sync, "_fetch_osm_nodes", lambda ids: {node: element})
         assert external_sync.sync_external_signals(conn)["osm_verified"] == 1
 
@@ -182,7 +187,7 @@ def test_osm_outage_keeps_verified_data(monkeypatch):
         kept, never_verified = mongo.get_external_signal(1), mongo.get_external_signal(2)
         assert kept["osm_verified"] is True and kept["osm_website"] == "https://example.com/"
         assert kept["data_source"].startswith("openstreetmap_cached")
-        assert never_verified["osm_verified"] is False
+        assert never_verified["osm_verified"] is False and never_verified["osm_checked"] is True
 
         monkeypatch.setattr(external_sync, "_fetch_osm_nodes", lambda ids: {-1: {}})      # OSM answers, node is gone
         external_sync.sync_external_signals(conn)

@@ -126,7 +126,7 @@ function TrustAudit() {
                 <td>
                   <b>{r.shop_name}</b>
                   <div className="tag-list" style={{ margin: '4px 0 0' }}>
-                    <span className={`chip ${ext?.osm_verified ? 'ok' : 'warn'}`}>
+                    <span className={`chip ${ext?.osm_verified ? 'ok' : ''}`}>
                       {ext?.osm_verified ? 'On OpenStreetMap' : 'Exact location not confirmed'}
                     </span>
                     {ext?.osm_url && <a className="tag-chip" href={ext.osm_url} target="_blank" rel="noreferrer">OSM Map</a>}

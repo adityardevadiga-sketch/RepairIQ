@@ -114,7 +114,7 @@ def match_repairers(request_id: int, fault_id: int | None = None, user=Depends(r
         item["google_source"] = ext.get("google_source") if ext else None
         item["divergence_alert"] = bool(
             aud.get("bounce_back_count", 0) > 0
-            or bool(ext and ext.get("osm_node_id") and not ext.get("osm_verified", False))
+            or bool(ext and ext.get("osm_node_id") and ext.get("osm_checked") and not ext.get("osm_verified", False))
             or (ext and ext.get("google_rating") is not None and float(ext["google_rating"]) < 3.6)
         )
         out.append(item)

@@ -28,7 +28,7 @@ OSM_NODE_MAP = {
 }
 
 # Fields that come from OpenStreetMap and are kept when OSM cannot be reached
-OSM_FIELDS = ("osm_verified", "osm_name", "osm_category", "osm_address", "osm_phone", "osm_website", "latitude", "longitude")
+OSM_FIELDS = ("osm_verified", "osm_checked", "osm_name", "osm_category", "osm_address", "osm_phone", "osm_website", "latitude", "longitude")
 
 OVERPASS_ENDPOINTS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
@@ -213,6 +213,7 @@ def sync_external_signals(pg_conn) -> dict:
             "repairer_id": rid,
             "shop_name": shop_name,
             "osm_verified": osm_verified,
+            "osm_checked": osm_reachable,        # False until OSM has answered once: "not checked" is not "not found"
             "osm_node_id": nid,
             "osm_name": tags.get("name"),
             "osm_category": tags.get("craft") or tags.get("shop"),
@@ -234,10 +235,11 @@ def sync_external_signals(pg_conn) -> dict:
         if not osm_reachable:
             # An outage says nothing about the shop: keep the last OSM result for the same node.
             previous = mdb.repairer_external_signals.find_one({"repairer_id": rid}) or {}
-            if previous.get("osm_verified") and previous.get("osm_node_id") == nid:
+            if previous.get("osm_checked") and previous.get("osm_node_id") == nid:
                 doc.update({k: previous.get(k) for k in OSM_FIELDS})
-                doc["data_source"] = "openstreetmap_cached" + ("+google" if g_rating is not None else "")
-                osm_ok += 1
+                if doc["osm_verified"]:
+                    doc["data_source"] = "openstreetmap_cached" + ("+google" if g_rating is not None else "")
+                    osm_ok += 1
         mdb.repairer_external_signals.update_one(
             {"repairer_id": rid},
             {"$set": doc},
